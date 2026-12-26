@@ -1,0 +1,22 @@
+KiLink (derived from FOCSQ Root r4)
+Lead author of KiLink: Kir1ght · https://github.com/Kir1ght/KiLink
+Unofficial personal modification for Android. No affiliation or endorsement.
+FOCSQ, original client, visual design, brand and icons © 2026 luminescq
+https://github.com/luminescq/focsq
+https://github.com/luminescq
+CSQTT and underlying protocol © 2026 amurcanov
+https://github.com/amurcanov/csqtt
+Required notices are included in CSQTT-LICENSE and PolyForm-Noncommercial-1.0.0.txt.
+This build adds APN authentication controls,
+route-aware reconnects, optional APN recovery, tests and a separate application ID. Original marks belong to their owners.
+
+The separate VPN mode uses unmodified Xray-core 26.12.22 by Project X (MPL-2.0).
+Source code: https://github.com/XTLS/Xray-core/tree/v26.12.22
+Distribution: https://github.com/XTLS/Xray-core/releases/tag/v26.12.22
+See Xray-MPL-2.0.txt. The app supplies its own Android interface and configuration.
+YAML import uses SnakeYAML 2.7 (Apache-2.0), https://bitbucket.org/snakeyaml/snakeyaml/
+See SnakeYAML-Apache-2.0.txt.
+
+Revision 4 improves HTTPS subscription loading, certificate verification and format detection.
+
+Kiritunnel: updated Android UI, independent deployment packaging, and network lifecycle changes. Original protocol/implementation attribution and licensing remain.

@@ -1,0 +1,11 @@
+c1fa0e0b360a4aa68683bf43d2756a9399576e44a29ef5155446e634bfb1fe34  mobile/app/src/main/jniLibs/arm64-v8a/libclient.so
+d52e809bb9371a3a98902352c46f39f8d13fd13a1610bf583633da4cc044a523  mobile/app/src/main/jniLibs/arm64-v8a/libxray.so
+e10d67e18c152ecfd64e507b5eb107d4fa16cc2416064ab44575e6c043058893  mobile/app/src/main/jniLibs/arm64-v8a/libxray_fd.so
+9e48ca51f0dede663b5d9017912431c8668682cc1fc58b7f27cbfacc59cd8f4b  mobile/app/src/main/assets/csqtt-linux-amd64
+463223dd47c32c0cd977d841c1c9a7e90daf931c07aa8ef219363d2bdb619561  mobile/app/src/main/assets/csqtt-linux-arm64
+e3a45785a5eea3690bf3b1556225b4d831498a63c28eeb0c375e133cce595d2e  mobile/app/src/main/assets/csqtt-linux-armv7
+5323174cb3f08792a0f6c3ccee63df8122ea35b39546a08cdf3ef324536bfd6c  mobile/app/src/main/assets/csqtt.server-provenance.json
+f435d45d18f2a6fa52d129be984bcf70f575750c7ad4e393a0e68eb11b799cd8  mobile/app/src/main/assets/geosite/category-ads-all.txt
+5097eceb616e0fa7e4f735c871e7934edfa599e1db0fa0396bdb145e29046613  mobile/app/src/main/assets/geosite/category-ru.txt
+b9d84a22870d3f21c91a4c6e410c9cc51d00902f5233ad0c84011479244bf7d2  mobile/app/src/main/assets/geosite/LICENSE.txt
+b5981be4616cf338bd8dbcd1e5339d0366d623878615f361537561c3900b10cb  mobile/app/src/main/assets/geosite/private.txt

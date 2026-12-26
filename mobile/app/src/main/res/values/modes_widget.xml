@@ -1,0 +1,24 @@
+<resources>
+    <string name="modes_widget_name">KiLink · Режимы</string>
+    <string name="modes_widget_description">Открыть режим без подключения</string>
+    <string name="modes_widget_open">Открыть режим «%1$s». %2$s</string>
+    <string name="modes_widget_cell">%1$s\n%2$s</string>
+    <string name="modes_widget_off">Выкл.</string>
+    <string name="modes_widget_online">В сети</string>
+    <string name="modes_widget_start">Запуск</string>
+    <string name="modes_widget_stop">Остановка</string>
+    <string name="modes_widget_pause">Пауза</string>
+    <string name="modes_widget_wait">Жду сеть</string>
+    <string name="modes_widget_error">Ошибка</string>
+    <string name="modes_widget_retry">Повтор</string>
+    <style name="ModesWidgetCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_margin">2dp</item>
+        <item name="android:background">@drawable/bg_modes_widget_cell</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/widget_text_primary</item>
+    </style>
+</resources>

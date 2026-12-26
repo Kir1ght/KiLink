@@ -1,0 +1,8 @@
+<resources>
+    <string name="qs_vk">Через ВК</string>
+    <string name="qs_manual">Прямой</string>
+    <string name="qs_auto">Авто</string>
+    <string name="qs_add">Добавить плитку «%1$s»</string>
+    <string name="qs_help">В шторке нажмите «Изменить» и добавьте плитку «%1$s».</string>
+    <string name="qs_ready">Плитка «%1$s» добавлена</string>
+</resources>

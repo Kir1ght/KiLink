@@ -1,0 +1,120 @@
+package com.csqtt.client.direct
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import com.csqtt.client.CsqttApplication
+import com.csqtt.client.SettingsStore
+import com.csqtt.client.ui.v2.design.CsqttV2Theme
+import com.csqtt.client.ui.v2.screens.routing.V2RoutingScreen
+import com.csqtt.client.ui.v2.screens.settings.V2SettingsScreen
+import java.io.File
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w393dp-h850dp-xxhdpi", application = CsqttApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SettingsRenderTest {
+    @get:Rule val compose = createComposeRule()
+    private lateinit var view: View
+
+    private fun render(routing: Boolean) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent {
+            view = LocalView.current
+            val store = remember { SettingsStore(context) }
+            CsqttV2Theme(themePalette = "focsq") {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    if (routing) V2RoutingScreen(store, "2.4.8", {})
+                    else V2SettingsScreen(store, "2.4.8", {}, {})
+                }
+            }
+        }
+    }
+
+    // Semantics alone still find black text on a black background. Inspect the
+    // actual glyphs within each unmerged label, away from the adjacent controls.
+    private fun frame(name: String, vararg labels: String) {
+        compose.waitForIdle()
+        val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnIdle { view.draw(Canvas(image)) }
+        System.getenv("KIRI_FACE_CAPTURES")?.let { dir ->
+            File(dir).mkdirs()
+            File(dir, "$name.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+        for (label in labels) {
+            // The home panel precedes the unrelated "Авто" dropdowns in VK settings.
+            val node = if (name == "settings-home" && label == "Авто")
+                compose.onAllNodesWithText(label, useUnmergedTree = true)[0]
+            else compose.onNodeWithText(label, useUnmergedTree = true)
+            val bounds = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            var bright = 0
+            var dark = 0
+            for (y in bounds.top.toInt() until bounds.bottom.toInt()) {
+                for (x in bounds.left.toInt() until bounds.right.toInt()) {
+                    val pixel = image.getPixel(x, y)
+                    val green = pixel ushr 8 and 255
+                    if (green > 150) bright++
+                    if (green < 90) dark++
+                }
+            }
+            assertTrue("$name: $label ($bright light, $dark dark)", bright > 25 && dark > 25)
+        }
+    }
+
+    @Test fun panelLabelsAreReadable() {
+        render(false)
+        frame("settings", "Главный экран", "Автозапуск", "Wi-Fi", "Профили сетей")
+        compose.onNodeWithText("Режим root").performScrollTo()
+        frame("settings-more", "Режим root", "Безопасность", "Дополнительно")
+        compose.onNodeWithText("Главный экран").performScrollTo()
+        compose.onNodeWithText("Главный экран").performClick()
+        frame("settings-home", "Один переключатель", "Начинать с первого режима", "Через VK", "Прямой", "Авто")
+        compose.onNodeWithText("Wi-Fi").performScrollTo().performClick()
+        compose.onNodeWithText("Перейти на Авто").performScrollTo()
+        frame("settings-wifi", "Запускать Прямой", "Запускать Авто", "Оставить VK", "Пауза VK", "Перейти на Прямой", "Перейти на Авто")
+    }
+
+    @Test fun independentStartupSettings() {
+        render(false)
+        compose.onNodeWithText("Автозапуск").performScrollTo().performClick()
+        compose.onNodeWithText("При открытии KiLink").performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithText("После перезагрузки").assertIsOff()
+        compose.onNodeWithText("Прямой").performScrollTo().performClick()
+        compose.onNodeWithText("Только мобильная сеть").performScrollTo().performClick()
+        compose.onNodeWithText("Конкретная сеть Wi-Fi").performScrollTo()
+        frame("startup", "Через VK", "Прямой", "Любая сеть Wi-Fi", "Только мобильная сеть")
+        assertTrue(StartupRule.read(StartupEvent.OPEN) == StartupRule(true,Mode.MANUAL,StartupNetwork.MOBILE))
+    }
+
+    @Test fun routingModesAndPinnedActions() {
+        render(true)
+        frame("routing", "Правила трафика", "Приложения", "IP-адреса", "Домены", "Импорт и экспорт")
+        compose.onNodeWithText("Простой").performClick()
+        frame("routing-simple", "Правила трафика", "Приложения", "Применить")
+        compose.onNodeWithText("Домены").assertDoesNotExist()
+        compose.onNodeWithText("IP-адреса").assertDoesNotExist()
+        compose.onNodeWithText("Глобальный прокси").assertDoesNotExist()
+        compose.onNodeWithText("Расширенные").assertDoesNotExist()
+        compose.onNodeWithText("Приложения").performScrollTo()
+        compose.onNodeWithText("Применить").assertIsDisplayed()
+        compose.onNodeWithText("Отменить").performClick()
+        compose.onNodeWithText("Домены").assertExists()
+    }
+}
