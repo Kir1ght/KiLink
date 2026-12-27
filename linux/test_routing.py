@@ -1,0 +1,95 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import kilink
+import meter
+import profiles
+import routing
+
+ASSETS = Path(__file__).resolve().parents[1] / "mobile/app/src/main/assets/geosite"
+
+
+class RoutingTests(unittest.TestCase):
+    def test_existing_profile_has_no_bypass(self):
+        config = json.loads(Path(kilink.__file__).with_name("config.example.json").read_text())
+        kilink.check_config(config)
+        default = routing.policy({})
+        self.assertTrue(default["global"])
+        self.assertEqual(routing.xray_rules(default), [])
+        self.assertFalse(default["lan"])
+
+    def test_simple_preserves_custom_lists_but_does_not_use_them(self):
+        settings = {"mode": "simple", "ru": True, "direct": "other.example"}
+        rules = routing.policy(settings)
+        self.assertEqual(rules["direct"], ["geosite:category-ru"])
+        with patch.object(routing, "ASSETS", ASSETS):
+            domains = routing.xray_rules(rules)[0]["domain"]
+        for value in ("ru", "su", "xn--p1ai", "vk.com", "yandex.com"):
+            self.assertIn("domain:" + value, domains)
+        self.assertIn("domain:other.example", routing.policy(dict(settings, mode="normal"))["direct"])
+
+    def test_names_and_networks(self):
+        settings = {"mode": "normal", "direct": "*.Пример.РФ.\nПРИМЕР.рф\n192.0.2.1\n2001:db8::/32"}
+        rules = routing.policy(settings)
+        self.assertEqual(rules["direct"], ["domain:xn--e1afmkfd.xn--p1ai", "ip:192.0.2.1/32", "ip:2001:db8::/32"])
+        self.assertEqual(json.loads(routing.vk_policy(rules))["direct"], rules["direct"][:2])
+        self.assertEqual(routing.xray_rules(rules)[1]["ip"], ["192.0.2.1/32", "2001:db8::/32"])
+
+    def test_priority_and_health_probe_isolation(self):
+        settings = {"mode": "normal", "lan": True, "ru": True, "ads": True,
+                    "block": "blocked.example.ru", "proxy": "example.ru\n192.168.0.1"}
+        with patch.object(routing, "ASSETS", ASSETS):
+            routes = routing.xray_rules(routing.policy(settings))
+        config = kilink.xray_config({"protocol": "vless"}, 18080, "fixture", routes)
+        self.assertEqual(config["outbounds"][0]["tag"], "proxy")
+        self.assertEqual([r["outboundTag"] for r in routes], ["block", "proxy", "proxy", "direct", "direct"])
+        self.assertIn("10.0.0.0/8", routes[-1]["ip"])
+        tun, probe = config["inbounds"]
+        self.assertTrue(tun["sniffing"]["routeOnly"])
+        self.assertNotIn("tag", probe)
+        for rule in routes:
+            self.assertEqual(rule["inboundTag"], [tun["tag"]])
+            self.assertNotEqual("ip" in rule, "domain" in rule)
+
+    def test_invalid_or_overbroad_input_is_not_silently_fixed(self):
+        for item in ("https://vk.com", "192.0.2.2/24", "256.0.0.1", "test.*", "a..ru",
+                     "my host.ru", "geosite:private", "fe80::1%lo", "a/b", "*.ru"):
+            with self.subTest(item=item), self.assertRaisesRegex(routing.InvalidRules, "строка 2"):
+                routing.policy({"mode": "normal", "direct": "first.example\n" + item})
+        for invalid in (None, {"ru": 1}, {"mode": "unknown"}, {"unknown": True},
+                        {"mode": "normal", "block": "\n".join(f"{i}.example" for i in range(1025))}):
+            self.assertRaises(routing.InvalidRules, routing.policy, invalid)
+
+
+class StatsTests(unittest.TestCase):
+    def test_interface_reset_and_graceful_stop(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(meter, "DEVICE", Path(folder)), \
+                patch.object(meter, "TOTAL", Path(folder) / "bytes"), patch("meter.os.geteuid", return_value=0):
+            self.assertEqual(meter.sample(True)["index"], 0)
+            (meter.DEVICE / "ifindex").write_text("12")
+            counters = meter.DEVICE / "statistics"
+            counters.mkdir()
+            (counters / "rx_bytes").write_text("1024")
+            (counters / "tx_bytes").write_text("11")
+            meter.TOTAL.write_text("[3,4]")
+            with self.assertRaises(InterruptedError), meter.account():
+                active = meter.sample(True)
+                self.assertEqual((active["down"], active["up"], active["total"]), (1024, 11, 1042))
+                raise InterruptedError
+            self.assertEqual(meter.sample(False)["total"], 1042)
+            self.assertEqual(meter.sample(False)["up"], 0)
+            self.assertEqual(meter.completed(), [1027, 15])
+            meter.TOTAL.write_text("invalid")
+            self.assertEqual(meter.completed(), [0, 0])
+
+    def test_desktop_uses_sudo_askpass_without_a_terminal(self):
+        with patch.dict(os.environ, {"DISPLAY": ":1"}, clear=True), patch("profiles.subprocess.run") as run:
+            run.return_value.returncode = 0
+            profiles.privileged(["/usr/bin/kilink", "--start"])
+            self.assertEqual(run.call_args.args[0][:3], ["/usr/bin/sudo", "-A", "--"])
+            self.assertEqual(run.call_args.kwargs["env"]["SUDO_ASKPASS"], "/usr/lib/kilink/askpass")
+            self.assertEqual(run.call_args.kwargs["input"], b"")

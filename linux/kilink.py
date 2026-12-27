@@ -19,6 +19,12 @@ import subprocess
 import sys
 import time
 
+if __name__ == "__main__":
+    sys.path.insert(0, "/usr/lib/kilink")
+
+import meter
+import routing
+
 DEVICE = "kilink0"
 TABLE = "22490"
 CONFIG = "/etc/kilink/config.json"
@@ -59,6 +65,7 @@ def require(condition):
 
 
 def check_config(config):
+    routing.policy(config.get("routing", {}))
     require(type(config["uid"]) is int and 1000 <= config["uid"] < 65534)
     mode = config["mode"]
     require(mode in ("auto", "direct", "vk"))
@@ -260,16 +267,26 @@ def child(command, env, account, fds=(), output=subprocess.DEVNULL):
             process.stdout.close()
 
 
-def xray_config(node, port, password):
-    return {
+def xray_config(node, port, password, routes=None):
+    config = {
         "log": {"loglevel": "none"},
         "inbounds": [
             {"protocol": "tun", "settings": {"name": DEVICE, "mtu": 1280}},
             {"protocol": "socks", "listen": "127.0.0.1", "port": port,
              "settings": {"auth": "password", "accounts": [{"user": "probe", "pass": password}]}},
         ],
-        "outbounds": [node],
+        "outbounds": [dict(node, tag="proxy")],
     }
+    if routes:
+        tun = config["inbounds"][0]
+        tun["tag"] = "desktop"
+        if any("domain" in rule for rule in routes):
+            tun["sniffing"] = {"enabled": True, "routeOnly": True, "destOverride": ["http", "tls", "quic"]}
+        for tag, protocol in (("direct", "freedom"), ("block", "blackhole")):
+            if any(rule["outboundTag"] == tag for rule in routes):
+                config["outbounds"].append({"tag": tag, "protocol": protocol, "settings": {}})
+        config["routing"] = {"domainStrategy": "AsIs", "rules": routes}
+    return config
 
 
 def verify(port, password, host):
@@ -310,14 +327,14 @@ def report(state):
             stream.write(state)
 
 
-def run_xray(node, fd, account):
+def run_xray(node, fd, account, routes):
     password = secrets.token_hex(24)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     with child([XRAY, "run", "-format", "json", "-c", "stdin:"],
                {"XRAY_TUN_FD": str(fd)}, account, (fd,)) as proc:
-        proc.stdin.write(json.dumps(xray_config(node, port, password)).encode())
+        proc.stdin.write(json.dumps(xray_config(node, port, password, routes)).encode())
         proc.stdin.close()
         failures = 0
         delay = 1
@@ -381,9 +398,10 @@ def vk_command(profile, name):
     return args, env, bootstrap
 
 
-def run_vk(profile, fd, account):
+def run_vk(profile, fd, account, routes):
     name = "kilink_" + secrets.token_hex(18)
     args, env, bootstrap = vk_command(profile, name)
+    env["KILINK_TRAFFIC"] = routes
     with child(args, env, account, output=subprocess.PIPE) as proc:
         if bootstrap:
             proc.stdin.write(bootstrap)
@@ -435,16 +453,18 @@ def serve(config):
     if not os.access(VK if mode == "vk" else XRAY, os.X_OK):
         raise SystemExit("KiLink: установите клиент VK" if mode == "vk" else "KiLink: установите xray")
     index = config.get("selected", 0)
+    policy = routing.policy(config.get("routing", {}))
+    routes = routing.vk_policy(policy) if mode == "vk" else routing.xray_rules(policy)
     backoff = 1
     report("starting")
-    with tunnel(config["uid"], mode == "vk") as fd:
+    with tunnel(config["uid"], mode == "vk") as fd, meter.account():
         while True:
             started = time.monotonic()
             try:
                 if mode == "vk":
-                    run_vk(vk, fd, account)
+                    run_vk(vk, fd, account, routes)
                 else:
-                    run_xray(config["nodes"][index], fd, account)
+                    run_xray(config["nodes"][index], fd, account, routes)
             except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
                 pass
             if mode == "auto":
@@ -528,6 +548,8 @@ def load_settings(args):
         if exc.filename == EXAMPLE:
             raise SystemExit("KiLink: шаблон отсутствует. Переустановите пакет kilink.") from None
         raise SystemExit(f"KiLink: не найден {CONFIG}. Создайте шаблон: sudo kilink --init") from None
+    except routing.InvalidRules as exc:
+        raise SystemExit(f"KiLink: {exc}") from None
     except json.JSONDecodeError as exc:
         raise SystemExit(f"KiLink: ошибка JSON в {CONFIG}, строка {exc.lineno}, столбец {exc.colno}.") from None
     except OSError:

@@ -6,8 +6,8 @@
 * {box-sizing:border-box}
 [hidden] {display:none!important}
 body {margin:auto; width:min(1090px,93%); padding-bottom:40px}
-header,.brand,.row,footer,.bottom,.entry,.modes,.eyebrow,.hero,.node {display:flex;align-items:center;gap:12px}
-header,.row,.bottom,.hero,footer {justify-content:space-between}
+header,.brand,.row,footer,.bottom,.entry,.modes,.eyebrow,.overview,.node {display:flex;align-items:center;gap:12px}
+header,.row,.bottom,.overview,footer {justify-content:space-between}
 header {padding:24px 0}
 .brand {font-size:25px; font-weight:750; letter-spacing:-1px}
 .brand svg {width:39px;fill:var(--mint)}
@@ -20,11 +20,13 @@ button:hover:enabled {background:#344150}
 button:active:enabled {transform:translateY(1px)}
 :focus-visible {outline:2px solid var(--mint);outline-offset:3px}
 button:disabled,select:disabled {opacity:.55;cursor:default}
-.hero {position:relative;overflow:hidden;padding:38px 6%;border:1px solid #33514e;border-radius:25px;
-  background:linear-gradient(110deg,#182829,#163635)}
-.paths {position:absolute;inset:0 0 0 auto;height:100%;width:65%;pointer-events:none}
-.paths path {stroke:#76dbc4;opacity:.19;stroke-width:1}
-.hero>div,.hero button {position:relative}
+.hero {overflow:hidden;border:1px solid var(--line);border-radius:24px;background:var(--card)}
+.overview {position:relative;padding:26px 6% 52px}
+.status,#power {position:relative}
+.status {text-shadow:0 1px 5px #101317,0 0 12px #101317}
+.status::before {content:"";position:absolute;inset:-30% -15%;z-index:-1;
+  background:radial-gradient(ellipse,#191e24b3 10%,transparent 72%)}
+.status {isolation:isolate}
 .eyebrow {color:var(--mint);font-size:14px;font-weight:600;gap:9px}
 i {width:9px;height:9px;border-radius:50%;background:var(--muted)}
 .connected i {background:var(--mint);box-shadow:0 0 0 5px #85ebcd19}
@@ -34,12 +36,17 @@ h2 {font-size:20px;letter-spacing:-.6px}
 h3 {font-size:16px;margin:17px 0 8px}
 p,footer,#count {font-size:14px;color:var(--muted)}
 .hero p {color:#b5cbc9;font-size:15px}
-#power {border-radius:50%;width:144px;aspect-ratio:1;flex-shrink:0;display:grid;align-content:center;
-  justify-items:center;gap:6px;box-shadow:0 0 0 10px #85ebcd15,0 0 0 23px #85ebcd0c}
-#power svg {width:38px}
-.primary,#power {color:#102a25;background:var(--mint);border:0}
-.primary:hover:enabled,#power:hover:enabled {background:#abf8df}
-body.running #power,body.running #power:hover:enabled {background:#ffccae;color:#391e18}
+#power {border:0;flex-shrink:0;display:grid;justify-items:center;gap:11px;padding:0}
+#power,#power:hover:enabled {background:none}
+#portrait {display:block;width:116px;aspect-ratio:1;border-radius:50%;background:url(/kiri_expression.png) 0 0/500% 500%;
+  box-shadow:0 0 0 4px var(--card);outline:1px solid #657480;outline-offset:4px;transition:outline-color .9s}
+.connected #portrait {outline-color:white}
+.running:not(.connected) #portrait {outline-color:var(--orange)}
+#action {border-radius:30px;min-width:145px;padding:9px 18px}
+.primary,#action {color:#102a25;background:var(--mint);border:0}
+.primary:hover:enabled,#power:hover:enabled #action {background:#abf8df}
+body.running #action {background:var(--orange);color:#391e18}
+body.running #power:hover:enabled #action {background:#ffdbb9}
 .grid {display:grid;grid-template-columns:1.65fr 1fr;gap:20px;margin-top:20px}
 .card {min-width:0;background:var(--card);border:1px solid var(--line);padding:25px;border-radius:20px}
 aside {min-width:0;display:grid;gap:20px;align-content:start}
@@ -77,15 +84,34 @@ footer {padding:18px 4px;font-size:13px}
   width:max-content;max-width:92vw;color:#cdf8e8}
 #notice.error {color:#ffe0cb;border-color:#805a46;background:#432e26}
 body.busy main,body.busy header {pointer-events:none;opacity:.75}
+.meter {display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:16px 6%;border-top:1px solid var(--line);
+  font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+.meter strong {color:var(--text);display:block;font-size:clamp(16px,1.65vw,21px);letter-spacing:-.4px}
+.meter small {font-size:12px}
+.meter b {font-weight:500}
+.plot {position:absolute;bottom:0;left:0;width:100%;height:76%;pointer-events:none}
+.plot polyline {stroke:currentColor;opacity:.72;fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.down {color:var(--mint)}
+.up {color:var(--orange)}
+.routing {margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
+.routing input {flex-shrink:0;margin:0}
+.routing .row {cursor:pointer}
+.routing p {font-size:13px;margin-top:8px}
+.routing .warning {color:var(--orange)}
+#manualRules {margin:16px 0}
+textarea {display:block;width:100%;resize:vertical;font:14px/1.5 monospace;padding:10px 12px;
+  color:var(--text);border:1px solid var(--line);border-radius:11px;background:#10161b;margin-top:6px}
 @media(max-width:800px) {
   .grid {grid-template-columns:1fr}
-  .hero {padding:30px 24px}
-  #power {width:115px;font-size:13px;padding:5px}
+  .overview {padding:28px 22px 40px}
+  #portrait {width:100px}
+  #action {min-width:124px;font-size:14px}
   .local {display:none}
   .card {padding:18px}
+  .meter {grid-template-columns:1fr 1fr;gap:12px}
 }
 @media(max-width:525px) {
-  .hero {flex-direction:column;gap:26px;text-align:center;padding:24px 12px 30px}
+  .overview {flex-direction:column;gap:26px;text-align:center;padding:24px 12px 38px}
   .eyebrow {justify-content:center}
   .modes {font-size:13px}
   header button {font-size:13px}

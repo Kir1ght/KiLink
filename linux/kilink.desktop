@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=KiLink
+GenericName=VPN Manager
+GenericName[ru]=Управление VPN
+Comment=Open the local KiLink panel
+Comment[ru]=Открыть панель KiLink в браузере
+Exec=/usr/bin/kilink panel
+TryExec=/usr/bin/kilink
+Terminal=false
+Icon=kilink
+Categories=Network;
+Keywords=VPN;Xray;VK;
+StartupNotify=false

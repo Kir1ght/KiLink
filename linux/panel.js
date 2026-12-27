@@ -6,10 +6,84 @@ history.replaceState(null, "", "/");
 const names = {auto:"Авто", direct:"Прямой", vk:"VK Звонки"};
 let profile = {}, service = {}, mode = "auto", pending = false, busy = false, polling = false;
 let bootChanged = false, chosen = false, messageTimer;
-for (let i=0; i<26; i++) {
-  const curve = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  curve.setAttribute("d", `M0 ${310-i*4} C 220 ${310-i*15}, 375 ${-210+i*22}, 680 ${-10+i*8}`);
-  $("curves").append(curve);
+let ruleMode="simple", rulesChanged=false;
+const toggles=["ru","ads","lan"], lists=["proxy","direct","block"];
+let previous=null, samples=[], nextStatus=0;
+
+function bytes(value) {
+  const units=["Б","КиБ","МиБ","ГиБ","ТиБ","ПиБ"];
+  let unit=0;
+  while (value>=1024 && unit<units.length-1) {value/=1024;unit++;}
+  return value.toLocaleString("ru-RU",{maximumFractionDigits:unit?1:0})+" "+units[unit];
+}
+function traffic(now) {
+  if (!now) return;
+  const dt=previous ? now.time-previous.time : 0;
+  const continuous=previous && now.index && previous.index===now.index && dt>0 && dt<6 &&
+    now.down>=previous.down && now.up>=previous.up;
+  if (!continuous) samples=[];
+  const down=continuous ? (now.down-previous.down)/dt : 0;
+  const up=continuous ? (now.up-previous.up)/dt : 0;
+  previous=now;
+  samples=samples.filter(p=>now.time-p.time<=60);
+  samples.push({time:now.time,down,up});
+  const peak=Math.max(...samples.map(p=>Math.max(p.down,p.up)));
+  const x=p=>600-10*(now.time-p.time);
+  for (const [direction,field] of [["Down","down"],["Up","up"]]) {
+    const points=peak ? samples.map(p=>
+      `${x(p)},${72-70*p[field]/Math.max(1,peak)}`).join(" ") : "";
+    $("line"+direction).setAttribute("points",points);
+    $("area"+direction).setAttribute("points",points ? `${x(samples[0])},72 ${points} 600,72` : "");
+  }
+  $("scale").textContent=bytes(peak)+"/с";
+  $("rateDown").textContent=bytes(down)+"/с";
+  $("rateUp").textContent=bytes(up)+"/с";
+  $("bytesDown").textContent=bytes(now.down);
+  $("bytesUp").textContent=bytes(now.up);
+  $("session").textContent=bytes(now.down+now.up);
+  $("total").textContent=bytes(now.total);
+}
+function routing() {
+  const cfg={mode:ruleMode};
+  for (const id of toggles) cfg[id]=$(id).checked;
+  for (const id of lists) cfg[id]=$(id).value;
+  return cfg;
+}
+function showRules() {
+  $("rules").hidden=!profile.loaded;
+  $("openRules").hidden=$("rulesHint").hidden=!!profile.loaded;
+  if (!profile.loaded) return;
+  if (!rulesChanged) {
+    const cfg=profile.routing || {};
+    ruleMode=cfg.mode || "simple";
+    for (const id of toggles) $(id).checked=!!cfg[id];
+    for (const id of lists) $(id).value=cfg[id] || "";
+  }
+  document.querySelectorAll("[data-rules]").forEach(el=>el.setAttribute("aria-pressed",el.dataset.rules===ruleMode));
+  $("manualRules").hidden=ruleMode!=="normal";
+  $("exposure").hidden=!($("ru").checked || $("lan").checked || (ruleMode==="normal" && $("direct").value.trim()));
+  $("policyInfo").textContent=(ruleMode==="simple" && lists.some(id=>$(id).value.trim()) ?
+    "Свои списки сохранены, но сейчас выключены. " : "")+
+    "Остальной трафик — через VPN. "+(mode==="vk" ?
+      "VK: домен должен быть виден при выборе пути. IPv6 заблокирован." :
+      "Скрытые имена сайтов могут не распознаться.");
+}
+// Same 5×5 sheet and 40 ms per step as Android. Status drives the face, never a click.
+let faceFrame=0, faceTarget=0, faceAnimation=0, manualStop=false;
+function portrait(online) {
+  const target=online ? 24 : 0;
+  if (target===faceTarget) return;
+  faceTarget=target;
+  cancelAnimationFrame(faceAnimation);
+  const start=performance.now(), from=faceFrame;
+  const animate=(online || manualStop) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function draw(now) {
+    const step=Math.min(Math.abs(target-from),Math.max(0,Math.round((now-start)/40)));
+    faceFrame=animate ? from+Math.sign(target-from)*step : target;
+    $("portrait").style.backgroundPosition=`${faceFrame%5*25}% ${Math.floor(faceFrame/5)*25}%`;
+    if (faceFrame!==target) faceAnimation=requestAnimationFrame(draw);
+  }
+  draw(start);
 }
 
 function message(text, error=false, hold=false) {
@@ -20,7 +94,7 @@ function message(text, error=false, hold=false) {
   if (!hold) messageTimer = setTimeout(()=> $("notice").hidden = true, error ? 8500 : 4400);
 }
 async function api(action, fields={}) {
-  if (!key) throw Error("Откройте панель командой kilink из терминала.");
+  if (!key) throw Error("Откройте KiLink из меню приложений.");
   let result;
   try {
     const response = await fetch("/api", {method:"POST", cache:"no-store",
@@ -28,7 +102,7 @@ async function api(action, fields={}) {
     if (!response.ok) throw Error();
     result = await response.json();
   } catch {
-    throw Error("Панель недоступна. Откройте её заново командой kilink.");
+    throw Error("Панель недоступна. Откройте KiLink заново из меню приложений.");
   }
   if (result.error) throw Error(result.error);
   if (result.profile) profile = result.profile;
@@ -41,6 +115,8 @@ function renderStatus() {
     retry:"Переподключение…",auth:"VK отклонил вход"};
   document.body.classList.toggle("running", !!active);
   document.body.classList.toggle("connected", !!online);
+  portrait(online);
+  if (!active) manualStop=false;
   $("state").textContent = active ? (states[service.phase] || "Служба запущена") :
     service.state === "failed" ? "Ошибка запуска" : "VPN отключён";
   $("phase").textContent = online ? "Служба работает" : active ? "VPN активен" : "Обычная сеть";
@@ -50,10 +126,10 @@ function renderStatus() {
     (names[running] ? names[running]+" · " : "")+"Закрытие вкладки не прервёт работу VPN." :
     "Выберите режим и нажмите «Подключить».";
   $("power").disabled = !service.state;
-  $("power").querySelector("span").textContent = active ? "Отключить" : "Подключить";
+  $("action").textContent = active ? "Отключить" : "Подключить";
   $("save").disabled = !!active;
   $("hint").textContent = active ? "Чтобы сохранить изменения, отключите VPN." :
-    "Если sudo запросит пароль, введите его в терминале KiLink.";
+    "Подтвердите доступ в отдельном окне, если потребуется.";
   if (!bootChanged) $("enabled").checked = !!service.enabled;
   $("boot").disabled = !$("enabled").checked;
 }
@@ -70,6 +146,7 @@ function render() {
   $("load").textContent = !profile.loaded ? "Открыть профиль" :
     pending || profile.dirty ? "Сбросить изменения" : "Обновить профиль";
   $("dirty").hidden = !(pending || profile.dirty);
+  showRules();
   document.querySelectorAll("[data-mode]").forEach(el=>el.setAttribute("aria-pressed",el.dataset.mode===mode));
   $("xray").hidden=mode==="vk";
   $("vk").hidden=mode!=="vk";
@@ -102,21 +179,27 @@ function render() {
   if (profile.client && !$("client").value) $("client").value=profile.client;
   renderStatus();
 }
-async function refresh() {
+async function refresh(force=true) {
   if (busy || polling) return;
+  const full=force || performance.now()>=nextStatus;
+  if (!full && !service.active) return;
   polling=true;
   try {
-    const result=await api("status");
+    const result=await api(full?"status":"traffic");
     if (busy) return;
+    traffic(result.traffic);
+    if (!full) return;
+    nextStatus=performance.now()+3800;
     service=result.service;
     renderStatus();
   } catch(e) {
+    nextStatus=0;
     $("power").disabled=true;
     $("state").textContent="Нет связи с панелью";
     message(e.message,true,true);
   } finally {polling=false;}
 }
-async function run(work, progress="Подтвердите sudo в терминале, если появится запрос пароля.") {
+async function run(work, progress="Если откроется окно KiLink, подтвердите доступ через sudo.") {
   if (busy) return;
   busy=true;
   document.body.classList.add("busy");
@@ -163,8 +246,9 @@ function save(start) {
     await unlock();
     if ($(mode==="vk"?"link":"xlink").value.trim()) await paste();
     else if (first && start && !chosen) return {message:"Проверьте сохранённый режим и нажмите «Подключить»."};
-    const result=await api(start?"start":"save",{mode,boot:$("boot").value,enabled:$("enabled").checked});
-    pending=chosen=bootChanged=false;
+    const result=await api(start?"start":"save",{mode,boot:$("boot").value,enabled:$("enabled").checked,
+      routing:rulesChanged ? routing() : profile.routing});
+    pending=chosen=bootChanged=rulesChanged=false;
     return result;
   });
 }
@@ -173,13 +257,28 @@ document.querySelectorAll("[data-mode]").forEach(el=>{
 });
 $("load").onclick=()=>run(async()=>{
   const result=await api("load");
-  pending=chosen=bootChanged=false;
+  pending=chosen=bootChanged=rulesChanged=false;
   for (const id of ["link","xlink","address","password","hashes"]) $(id).value="";
   return result;
 });
+$("openRules").onclick=()=>run(async()=>{await unlock();});
+function changeRules() {
+  rulesChanged=pending=true;
+  $("dirty").hidden=false;
+  $("load").textContent="Сбросить изменения";
+  showRules();
+}
+for (const id of [...toggles,...lists]) $(id).oninput=changeRules;
+document.querySelectorAll("[data-rules]").forEach(el=>{
+  el.onclick=()=>{ruleMode=el.dataset.rules;changeRules();};
+});
 $("enabled").onchange=$("boot").onchange=()=>{bootChanged=pending=true;render();};
 $("save").onclick=()=>save(false);
-$("power").onclick=()=>service.active ? run(()=>api("stop")) : save(true);
+$("power").onclick=()=>service.active ? run(async()=>{
+  const result=await api("stop");
+  manualStop=true;
+  return result;
+}) : save(true);
 $("apply").onclick=$("import").onclick=()=>run(async()=>{await unlock();return paste();});
 $("forget").onclick=()=>edit("forget");
 $("logout").onclick=()=>edit("logout");
@@ -210,4 +309,5 @@ window.addEventListener("focus",async()=>{
 });
 render();
 run(()=>api("view"),"Открываем панель…");
-setInterval(()=>{if (!document.hidden) refresh();},4000);
+setInterval(()=>{if (!document.hidden) refresh(false);},1000);
+document.addEventListener("visibilitychange",()=>{if (!document.hidden) refresh();});

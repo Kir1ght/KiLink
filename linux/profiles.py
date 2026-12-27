@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+import os
 import subprocess
 from http.client import HTTPSConnection
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -120,8 +121,13 @@ def describe(node):
 
 
 def privileged(command, request=None):
+    gui = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    env = os.environ.copy()
+    if gui:
+        env["SUDO_ASKPASS"] = "/usr/lib/kilink/askpass"
     result = subprocess.run(
-        ["/usr/bin/sudo", *command], check=False, capture_output=True, timeout=120,
+        ["/usr/bin/sudo", *(["-A"] if gui else []), "--", *command],
+        env=env, check=False, capture_output=True, timeout=120,
         input=json.dumps(request).encode() if request else b"",
     )
     if result.returncode:
@@ -129,7 +135,7 @@ def privileged(command, request=None):
             raise Notice("В профиле остался пример. Укажите свой сервер.")
         if b"--init" in result.stderr:
             raise Notice("Профиль ещё не создан. Откройте профиль и сохраните параметры.")
-        raise Notice("Команда не выполнена. Проверьте sudo в терминале и профиль: sudo kilink --check")
+        raise Notice("Команда отменена или недоступна. Проверьте права sudo и параметры профиля.")
     if request:
         response = json.loads(result.stdout)
         if "error" in response:

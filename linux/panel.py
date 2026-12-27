@@ -21,6 +21,8 @@ if __name__ == "__main__":
     # Installed alongside this script in a root-owned directory; Python runs with -I.
     sys.path.insert(0, str(ROOT))
 
+import meter
+import routing
 from participant import Login, participant
 from profiles import (
     MODES,
@@ -37,7 +39,7 @@ from profiles import (
 CLIENT_ERRORS = (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError, OverflowError)
 SYSTEM_ERRORS = (OSError, HTTPException, subprocess.SubprocessError)
 ASSETS = {"/": ("index.html", "text/html"), "/panel.js": ("panel.js", "text/javascript"),
-          "/panel.css": ("panel.css", "text/css")}
+          "/panel.css": ("panel.css", "text/css"), "/kiri_expression.png": ("kiri_expression.png", "image/png")}
 
 
 def status():
@@ -69,6 +71,7 @@ class Panel:
         account = cfg.get("vk_account", {})
         return {
             "loaded": self.revision is not None, "dirty": self.dirty,
+            "routing": cfg.get("routing", {}),
             "mode": cfg.get("mode", "auto"), "boot": cfg.get("boot_mode") or cfg.get("mode", "auto"),
             "nodes": [describe(node) for node in cfg.get("nodes", [])], "selected": cfg.get("selected", 0),
             "peer": vk.get("peer", ""), "calls": bool(vk.get("hashes")), "linked": bool(vk.get("token")),
@@ -112,7 +115,12 @@ class Panel:
             raise Notice("Неизвестный режим при загрузке.")
         if enabled:
             self.validate(boot)
-        cfg = dict(self.config, mode=mode, boot_mode=boot if enabled else None)
+        settings = data.get("routing", self.config.get("routing", {}))
+        try:
+            routing.policy(settings)
+        except routing.InvalidRules as error:
+            raise Notice(str(error)) from None
+        cfg = dict(self.config, mode=mode, boot_mode=boot if enabled else None, routing=settings)
         response = profile({"action": "save", "profile": cfg, "revision": self.revision})
         self.config = cfg
         self.revision = response["revision"]
@@ -171,7 +179,10 @@ class Panel:
     def command(self, data):
         action = data["action"]
         if action == "status":
-            return {"service": status()}
+            service = status()
+            return {"service": service, "traffic": meter.sample(service["active"])}
+        if action == "traffic":
+            return {"traffic": meter.sample(True)}
         if action == "view":
             return {}
         if action == "stop":
@@ -183,7 +194,7 @@ class Panel:
         if action == "start" and self.revision is None:
             raise Notice("Сначала откройте профиль и проверьте режим.")
         if self.revision is None:
-            raise Notice("Откройте профиль. Если sudo запросит пароль, введите его в терминале.")
+            raise Notice("Сначала откройте профиль.")
         if action == "login":
             self.login = Login(data["client"].strip())
             return {"url": self.login.url()}
@@ -215,7 +226,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, code, body=b"", mime="text/plain"):
         self.send_response(code)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -262,14 +273,14 @@ class Handler(BaseHTTPRequestHandler):
             panel = self.server.panel
             with panel.lock:
                 result = panel.command(data)
-                if data["action"] != "status":
+                if data["action"] not in ("status", "traffic"):
                     result["profile"] = panel.view()
         except Notice as error:
             result = {"error": str(error)}
         except CLIENT_ERRORS:
             result = {"error": "Проверьте параметры профиля и формат ссылки."}
         except SYSTEM_ERRORS:
-            result = {"error": "Операция не выполнена. Проверьте сеть и терминал KiLink."}
+            result = {"error": "Операция не выполнена. Проверьте сеть и права доступа."}
         self.send(200, json.dumps(result).encode(), "application/json")
 
 
@@ -316,7 +327,7 @@ def main():
     except OSError:
         try:
             if reopen(address):
-                print("KiLink уже работает. Если нужен пароль sudo, вернитесь в первый терминал.")
+                print("Открыта действующая панель KiLink.")
                 return
         except OSError:
             pass
@@ -333,7 +344,7 @@ def main():
         address = f"http://{server.host}/#{server.key.decode()}"
         start.write_text(f'<meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url={address}">')
         print("KiLink · локальная панель. Для повторного открытия:", start.as_uri(), flush=True)
-        print("Если sudo попросит пароль, введите его здесь. Ctrl+C закрывает панель, VPN продолжает работу.")
+        print("Ctrl+C закрывает панель, VPN продолжает работу.")
         try:
             webbrowser.open(start.as_uri())
             while time.monotonic() - server.idle < 1800:

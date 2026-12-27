@@ -16,16 +16,35 @@
 </header>
 <main>
   <section class="hero">
-    <svg class="paths" viewBox="0 0 650 240" preserveAspectRatio="none" aria-hidden="true">
-      <g id="curves"></g>
-    </svg>
-    <div>
-      <div class="eyebrow"><i></i><span id="phase">Состояние службы</span></div>
-      <h1 id="state">Проверка…</h1>
-      <p id="subtitle">Подключение работает независимо от вкладки.</p>
+    <div class="overview">
+      <svg class="plot" viewBox="0 0 600 72" preserveAspectRatio="none" role="img" aria-label="Скорость приёма и отправки за последнюю минуту">
+        <defs>
+          <linearGradient id="incoming" x1="0" x2="0" y1="0" y2="1">
+            <stop stop-color="#85ebcd" stop-opacity=".32"/><stop offset="1" stop-color="#85ebcd" stop-opacity=".06"/>
+          </linearGradient>
+          <linearGradient id="outgoing" x1="0" x2="0" y1="0" y2="1">
+            <stop stop-color="#ffc58c" stop-opacity=".19"/><stop offset="1" stop-color="#ffc58c" stop-opacity=".03"/>
+          </linearGradient>
+        </defs>
+        <polygon id="areaDown" fill="url(#incoming)"/><polygon id="areaUp" fill="url(#outgoing)"/>
+        <polyline id="lineDown" class="down"/><polyline id="lineUp" class="up"/>
+      </svg>
+      <div class="status">
+        <div class="eyebrow"><i></i><span id="phase">Состояние службы</span></div>
+        <h1 id="state">Проверка…</h1>
+        <p id="subtitle">Подключение работает независимо от вкладки.</p>
+      </div>
+      <button id="power" disabled>
+        <span id="portrait" aria-hidden="true"></span>
+        <span id="action">Подключить</span>
+      </button>
     </div>
-    <button id="power" disabled><svg viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M16 3v12M9 7a12 12 0 1 0 14 0"/></svg><span>Подключить</span></button>
+    <div class="meter" aria-label="Трафик интерфейса KiLink, включая прямые подключения">
+      <div><span class="down">↓ Получено</span><strong id="rateDown">0 Б/с</strong><small id="bytesDown">0 Б</small></div>
+      <div><span class="up">↑ Отправлено</span><strong id="rateUp">0 Б/с</strong><small id="bytesUp">0 Б</small></div>
+      <div><span>За сеанс</span><strong id="session">0 Б</strong><small>Всего <b id="total">0 Б</b></small></div>
+      <div><span>Пик за 60 с</span><strong id="scale">0 Б/с</strong><small>Приём или отправка</small></div>
+    </div>
   </section>
   <div class="grid">
     <section class="card editor">
@@ -65,8 +84,30 @@
           <button id="manual">Применить параметры</button>
         </details>
       </div>
+      <div class="routing">
+        <div class="row"><h2>Правила трафика</h2><button id="openRules">Настроить</button></div>
+        <p id="rulesHint">Российские сервисы напрямую, свои домены и IP.</p>
+        <div id="rules" hidden>
+          <div class="modes" role="group" aria-label="Режим правил">
+            <button data-rules="simple">Простой</button>
+            <button data-rules="normal">Обычный</button>
+          </div>
+          <label class="row"><strong>Российские сервисы напрямую</strong><input id="ru" type="checkbox" role="switch"></label>
+          <p>Зоны .ru, .рф, .su и домены из списка, включая VK и Яндекс.</p>
+          <label class="row">Локальная сеть напрямую<input id="lan" type="checkbox" role="switch"></label>
+          <label class="row">Блокировать рекламные домены<input id="ads" type="checkbox" role="switch"></label>
+          <div id="manualRules" hidden>
+            <p>Одна запись в строке: домен с поддоменами, IP или сеть CIDR. Приоритет сверху вниз.</p>
+            <label>Блокировать<textarea id="block" placeholder="ads.example.org" rows="2"></textarea></label>
+            <label>Через VPN<textarea id="proxy" placeholder="private.example.ru" rows="2"></textarea></label>
+            <label>Напрямую<textarea id="direct" placeholder="example.org&#10;192.0.2.0/24" rows="2"></textarea></label>
+          </div>
+          <p id="policyInfo"></p>
+          <p class="warning" id="exposure" hidden>При прямом подключении сервис видит ваш обычный IP.</p>
+        </div>
+      </div>
       <div class="bottom">
-        <p id="hint">Для чтения и записи профиля может понадобиться пароль sudo в терминале.</p>
+        <p id="hint">Подтвердите доступ в отдельном окне, если потребуется.</p>
         <button class="primary" id="save">Сохранить</button>
       </div>
     </section>
@@ -95,7 +136,7 @@
       </section>
     </aside>
   </div>
-  <footer><span>KiLink 2.4.9-4</span><span>Закрытие вкладки не отключает VPN</span></footer>
+  <footer><span>KiLink 2.4.9-5</span><span>Закрытие вкладки не отключает VPN</span></footer>
 </main>
 <div id="notice" role="status" hidden></div>
 </body>
