@@ -68,8 +68,18 @@
       <p id="explain"></p>
       <div class="row filter">
         <select id="group" aria-label="Фильтр по профилю"></select>
-        <input id="search" type="search" placeholder="Поиск сервера" aria-label="Поиск сервера">
+        <input id="search" type="search" placeholder="Название, адрес, протокол" aria-label="Поиск сервера">
+        <select id="order" aria-label="Порядок серверов"><option value="speed">Сначала быстрые</option><option value="name">По имени</option><option value="original">Как в подписке</option></select>
+        <button id="measure" title="TCP-подключение к видимым серверам через текущую сеть без авторизации">Замерить задержку</button>
+      </div>
+      <div id="feed" hidden>
+        <p id="feedInfo"></p>
+        <div class="row filter">
+        <label><input id="useSource" type="checkbox" role="switch"> Использовать серверы</label>
+        <label id="autoLabel"><input id="autoSource" type="checkbox" role="switch"> Обновлять при открытии раз в сутки</label>
         <button id="refreshSource" hidden>Обновить</button><button id="deleteSource" hidden>Удалить профиль</button>
+        <button id="restoreSource" hidden>Вернуть копию</button>
+        </div>
       </div>
       <div id="nodes"></div>
       <h3>Добавить подписку или сервер</h3>
@@ -77,7 +87,17 @@
       <div class="entry"><input id="sourceName" placeholder="Название профиля" aria-label="Название профиля">
         <label class="file">Выбрать файл<input id="file" type="file" accept=".txt,.json,.yaml,.yml,.conf"></label></div>
       <textarea id="xlink" aria-label="Подписка или сервер" rows="3" placeholder="HTTPS-ссылка, YAML, JSON, Base64 или ссылки по одной в строке" autocomplete="off" spellcheck="false"></textarea>
-      <div class="row"><p>VLESS · VMess · Trojan · Shadowsocks · Hysteria 2</p><button id="import">Импорт</button></div>
+      <div class="entry">
+        <select id="responseFormat" aria-label="Формат ответа сервера">
+          <option value="auto">Формат ответа · Авто</option>
+          <option value="v2ray">V2Ray / v2rayNG</option>
+          <option value="clash">Clash / Mihomo</option>
+          <option value="singbox">sing-box</option>
+        </select>
+        <button id="import" class="primary">Импорт</button>
+      </div>
+      <p class="info" id="importResult" role="status" hidden></p>
+      <p>VLESS · VMess · Trojan · Shadowsocks · Hysteria 2</p>
     </div>
       <div id="vk" hidden>
         <h3>Участник</h3>
@@ -123,8 +143,14 @@
           <label class="row"><strong>Российские сервисы напрямую</strong><input id="ru" type="checkbox" role="switch"></label>
           <p>Зоны .ru, .рф, .su и домены из списка, включая VK и Яндекс.</p>
           <label class="row">Локальная сеть напрямую<input id="lan" type="checkbox" role="switch"></label>
+          <p>Доступ к роутеру, принтеру и другим устройствам в местной сети без VPN.</p>
           <label class="row">Блокировать рекламные домены<input id="ads" type="checkbox" role="switch"></label>
           <div id="manualRules" hidden>
+            <label for="fallback">Остальной трафик</label>
+            <select id="fallback">
+              <option value="proxy">Через VPN · кроме исключений</option>
+              <option value="direct">Напрямую · VPN только для выбранных адресов</option>
+            </select>
             <p>Одна запись в строке: домен с поддоменами, IP или сеть CIDR. Приоритет сверху вниз.</p>
             <label>Блокировать<textarea id="block" placeholder="ads.example.org" rows="2"></textarea></label>
             <label>Через VPN<textarea id="proxy" placeholder="private.example.ru" rows="2"></textarea></label>
@@ -140,11 +166,15 @@
       <section class="card">
         <h2>Сеть Xray</h2>
         <label for="capture">Обработка трафика</label>
-        <select id="capture"><option value="tun">Прозрачный прокси · TUN</option><option value="proxy">Только локальный прокси</option></select>
+        <select id="capture">
+          <option value="tun">Обычный VPN · TUN</option>
+          <option value="proxy">Только прокси · HTTP и SOCKS5</option>
+          <option value="both">VPN и локальный прокси</option>
+        </select>
         <p id="netHint"></p>
         <div id="proxyOptions" hidden>
-          <label>Порт SOCKS5 · 127.0.0.1<input id="port" type="number" min="1024" max="65535" value="10809"></label>
-          <p>Без пароля. Доступен всем пользователям этого компьютера. Остальные программы выходят напрямую.</p>
+          <label>Общий порт HTTP и SOCKS5 · 127.0.0.1<input id="port" type="number" min="1024" max="65535" value="10809"></label>
+          <p>Без пароля. Доступен всем пользователям этого компьютера.</p>
         </div>
         <details id="tunOptions"><summary>DNS и MTU</summary>
           <label>DNS через сервер Xray<input id="dns" placeholder="По умолчанию" autocomplete="off"></label>
@@ -152,7 +182,7 @@
           <label>MTU · 1280–1500<input id="mtu" type="number" min="1280" max="1500" value="1280"></label>
         </details>
         <h3>Системный прокси</h3>
-        <p>После запуска локального прокси можно направить через него приложения с поддержкой GSettings. При остановке вернутся прежние настройки.</p>
+        <p>В режиме «Только прокси» после подключения можно направить через него приложения с поддержкой GSettings. При остановке вернутся прежние настройки.</p>
         <button id="systemProxy" disabled>Включить системный прокси</button>
       </section>
       <aside>
@@ -175,7 +205,7 @@
     </div>
   </section>
   <div class="bottom"><p id="hint"></p><span id="dirty" hidden>Есть изменения</span><button class="primary" id="save">Сохранить</button></div>
-  <footer><span>KiLink 2.4.9-6 · Linux</span><span>Закрытие вкладки не прерывает соединение</span></footer>
+  <footer><span>KiLink 2.4.9-7 · Linux</span><span>Закрытие вкладки не прерывает соединение</span></footer>
 </main>
 <div id="notice" role="status" hidden></div>
 </body>

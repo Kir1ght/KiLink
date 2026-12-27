@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,7 +34,9 @@ from profiles import (
     Notice,
     control_path,
     describe,
+    endpoint,
     import_nodes,
+    node_key,
     privileged,
     profile,
     service_status,
@@ -62,6 +65,38 @@ def status():
             "enabled": info.get("UnitFileState") == "enabled", "manual": Path("/run/kilink.manual").exists()}
 
 
+def latency(address):
+    host, port = address
+    try:
+        for family, kind, proto, _, remote in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+            ip = ipaddress.ip_address(remote[0])
+            if not ip.is_global or ip.is_multicast:
+                continue
+            with socket.socket(family, kind, proto) as sock:
+                sock.settimeout(2)
+                started = time.monotonic()
+                sock.connect(remote)
+                return max(1, round((time.monotonic() - started) * 1000))
+    except (OSError, ValueError, OverflowError):
+        pass
+    return -1
+
+
+def enabled(cfg, index):
+    group = cfg["groups"][index]
+    return group < 0 or cfg["sources"][group].get("enabled", True)
+
+
+def source_view(source):
+    usage = source.get("usage", {})
+    return {"name": source["name"], "refresh": bool(source.get("url")),
+            "updated": source.get("updated"), "skipped": source.get("skipped", 0),
+            "enabled": source.get("enabled", True), "auto": source.get("auto", False),
+            "rollback": bool(source.get("previous", {}).get("nodes")),
+            "usage": {k: usage[k] for k in ("upload", "download", "expire", "total")
+                      if type(usage.get(k)) is int}}
+
+
 class Panel:
     def __init__(self):
         self.lock = threading.Lock()
@@ -69,6 +104,7 @@ class Panel:
         self.config = {}
         self.dirty = False
         self.login = None
+        self.scores = {}
 
     def view(self):
         cfg = self.config
@@ -78,8 +114,10 @@ class Panel:
             "loaded": self.revision is not None, "dirty": self.dirty,
             "routing": cfg.get("routing", {}),
             "network": cfg.get("network", {}),
-            "sources": [{"name": source["name"], "refresh": bool(source.get("url"))}
-                        for source in cfg.get("sources", [])],
+            "sources": [source_view(s) for s in cfg.get("sources", [])],
+            "titles": [node.get("kiTitle", "") for node in cfg.get("nodes", [])],
+            "scores": [self.scores.get(endpoint(n)) if n["protocol"] != "hysteria" else None
+                       for n in cfg.get("nodes", [])],
             "groups": cfg.get("groups", []),
             "mode": cfg.get("mode", "auto"), "boot": cfg.get("boot_mode") or cfg.get("mode", "auto"),
             "nodes": [describe(node) for node in cfg.get("nodes", [])], "selected": cfg.get("selected", 0),
@@ -93,16 +131,17 @@ class Panel:
         cfg = reply["profile"] or {"mode": "auto", "uid": os.getuid()}
         nodes = cfg.get("nodes", [])
         selected = cfg.get("selected", 0)
-        original = nodes[selected] if 0 <= selected < len(nodes) else None
-        nodes = [node for node in nodes if '"vpn.example.org"' not in json.dumps(node)]
-        cfg["nodes"] = nodes
         cfg.setdefault("sources", [])
         if len(cfg.get("groups", [])) != len(nodes):
             cfg["groups"] = [-1] * len(nodes)
-        cfg["selected"] = nodes.index(original) if original in nodes else 0
+        keep = [i for i, node in enumerate(nodes) if endpoint(node)[0] != "vpn.example.org"]
+        cfg["nodes"] = [nodes[i] for i in keep]
+        cfg["groups"] = [cfg["groups"][i] for i in keep]
+        cfg["selected"] = keep.index(selected) if selected in keep else 0
         if cfg.get("vk", {}).get("peer") == "192.0.2.1:9000":
             del cfg["vk"]
         self.config, self.revision = cfg, reply["revision"]
+        self.scores.clear()
         self.login = None
         self.dirty = False
 
@@ -113,6 +152,8 @@ class Panel:
         if mode != "vk":
             if not view["nodes"]:
                 raise Notice("Для этого режима импортируйте хотя бы один сервер Xray.")
+            if connecting and not enabled(self.config, view["selected"]):
+                raise Notice("Включите подписку или выберите сервер из активного профиля.")
             return
         if not view["peer"]:
             raise Notice("Вставьте ссылку участника csqtt://.")
@@ -166,19 +207,34 @@ class Panel:
         previous = (nodes[cfg["selected"]], groups[cfg["selected"]]) if nodes else None
         if action == "import":
             raw = unwrap(data["text"])
-            name = data.get("name", "").strip()[:60] or f"Профиль {len(sources) + 1}"
             url = raw if raw.startswith("https://") and len(raw.splitlines()) == 1 else ""
+            name = data.get("name", "").strip()[:60] or (urlsplit(url).hostname or "" if url else "")
+            if "://" in name or "?" in name or "/" in name:
+                raise Notice("Укажите название профиля без ссылки.")
             if len(url) > 8192 or len(sources) >= 128:
                 raise Notice("Слишком длинная ссылка или слишком много профилей.")
             if url and any(src.get("url") == url for src in sources):
                 raise Notice("Подписка уже добавлена. Выберите профиль и нажмите «Обновить».")
             group = len(sources)
-            sources.append({"name": name, "url": url})
+            sources.append({"name": name or f"Профиль {group + 1}", "url": url,
+                            "format": data.get("format", "auto") if url else "auto"})
         else:
             group = int(data["group"])
             if not 0 <= group < len(sources):
                 raise Notice("Выберите профиль.")
+            if action == "configureSource":
+                option = data["option"]
+                if option not in ("enabled", "auto") or type(data["value"]) is not bool:
+                    raise ValueError
+                if option == "auto" and not sources[group].get("url"):
+                    raise Notice("Для автообновления нужна ссылка.")
+                sources[group][option] = data["value"]
+                self.choose_enabled()
+                self.dirty = True
+                return {}
             raw = sources[group]["url"]
+            snapshot = {key: sources[group].get(key) for key in ("updated", "usage", "skipped")}
+            snapshot["nodes"] = [n for n, g in zip(nodes, groups) if g == group]
             pairs = [(node, g) for node, g in zip(nodes, groups) if g != group]
             nodes = [node for node, _ in pairs]
             groups = [g for _, g in pairs]
@@ -191,18 +247,58 @@ class Panel:
                 previous = None
             message = "Профиль удалён. Сохраните изменения."
         else:
-            parsed, skipped = import_nodes(raw)
+            source = dict(sources[group])
+            if action == "restoreSource":
+                backup = source.get("previous") or {}
+                if not backup.get("nodes"):
+                    raise Notice("Копия не найдена.")
+                parsed, skipped = backup["nodes"], backup.get("skipped") or 0
+                source.update(updated=backup.get("updated"), usage=backup.get("usage") or {}, auto=False)
+            else:
+                usage = {}
+                parsed, skipped = import_nodes(raw, source.get("format", "auto"), usage)
+                source.update(updated=int(time.time()), usage=usage)
+            source["skipped"] = skipped
+            if action != "import":
+                source["previous"] = snapshot
+            sources[group] = source
             if len(parsed) + len(nodes) > 512:
                 raise Notice("Можно сохранить до 512 серверов. Удалите часть профилей.")
             nodes.extend(parsed)
             groups.extend([group] * len(parsed))
-            if action == "import" or not previous or (previous[1] == group and previous[0] not in parsed):
+            if action == "import" or not previous:
                 previous = (parsed[0], group)
+            elif previous[1] == group:
+                old_key = node_key(previous[0])
+                previous = (next((n for n in parsed if node_key(n) == old_key), parsed[0]), group)
             message = f"Серверов: {len(parsed)}. Пропущено: {skipped}. Сохраните изменения."
         selected = next((i for i, pair in enumerate(zip(nodes, groups)) if pair == previous), 0)
-        cfg.update(nodes=nodes, selected=selected, sources=sources, groups=groups)
+        candidate = dict(cfg, nodes=nodes, selected=selected, sources=sources, groups=groups)
+        if len(json.dumps(candidate)) > 1024 * 1024:
+            raise Notice("С копией подписки профиль превышает 1 МиБ. Предыдущий список сохранён.")
+        cfg.update(candidate)
+        self.choose_enabled()
         self.dirty = True
         return {"message": message}
+
+    def choose_enabled(self):
+        cfg = self.config
+        if cfg["nodes"] and not enabled(cfg, cfg["selected"]):
+            cfg["selected"] = next((i for i in range(len(cfg["nodes"])) if enabled(cfg, i)), 0)
+
+    def measure(self, indices):
+        if not isinstance(indices, list) or not 1 <= len(indices) <= 8:
+            raise ValueError
+        targets = set()
+        for i in indices:
+            if type(i) is not int or not 0 <= i < len(self.config["nodes"]):
+                raise ValueError
+            node = self.config["nodes"][i]
+            if node["protocol"] != "hysteria" and enabled(self.config, i):
+                targets.add(endpoint(node))
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.scores.update(zip(targets, pool.map(latency, targets)))
+        return {}
 
     def edit(self, action, data):
         nodes = self.config["nodes"]
@@ -223,21 +319,26 @@ class Panel:
         elif action == "logout":
             self.config.pop("vk_account", None)
             self.login = None
-        elif action in ("import", "refreshSource", "deleteSource"):
+        elif action == "measure":
+            return self.measure(data["indices"])
+        elif action in ("import", "refreshSource", "deleteSource", "restoreSource", "configureSource"):
             return self.subscription(action, data)
         elif action in ("select", "remove"):
             index = int(data["index"])
             if not 0 <= index < len(nodes):
                 raise Notice("Сервер уже удалён.")
             if action == "remove":
-                previous = nodes[self.config["selected"]]
+                selected = self.config["selected"]
                 nodes.pop(index)
                 if self.config.get("groups"):
                     self.config["groups"].pop(index)
-                index = nodes.index(previous) if previous in nodes else 0
+                index = 0 if index == selected else selected - (selected > index)
+            elif not enabled(self.config, index):
+                raise Notice("Сначала включите подписку.")
             self.config["selected"] = index
+            self.choose_enabled()
         else:
-            raise Notice("Неизвестная команда.")
+            raise Notice("Команда недоступна. Закройте старые вкладки и выполните kilink --close-panel, затем kilink.")
         self.dirty = True
         return {}
 
@@ -343,7 +444,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in ASSETS:
             return self.send(404)
         name, mime = ASSETS[self.path]
-        self.send(200, (ROOT / name).read_bytes(), mime)
+        # A package update must not pair new controls with an older API.
+        self.send(200, self.server.assets[name] if name in self.server.assets else (ROOT / name).read_bytes(), mime)
 
     def do_POST(self):
         if (self.path != "/api" or not self.host_ok()
@@ -374,6 +476,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class LocalServer(ThreadingHTTPServer):
     def __init__(self, port=24980):
+        self.assets = {name: (ROOT / name).read_bytes() for name, mime in ASSETS.values() if mime.startswith("text/")}
         super().__init__(("127.0.0.1", port), Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.key = secrets.token_urlsafe(32).encode()

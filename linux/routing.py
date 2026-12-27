@@ -32,7 +32,7 @@ def parse_entry(text):
 
 
 def policy(settings):
-    if not isinstance(settings, dict) or settings.keys() - {"mode", "ru", "lan", "ads", *GROUPS}:
+    if not isinstance(settings, dict) or settings.keys() - {"mode", "ru", "lan", "ads", "fallback", *GROUPS}:
         raise InvalidRules("Неизвестный формат правил.")
     if settings.get("mode", "simple") not in ("simple", "normal"):
         raise InvalidRules("Выберите режим правил.")
@@ -57,7 +57,12 @@ def policy(settings):
         groups["direct"].append("geosite:category-ru")
     if settings.get("ads"):
         groups["block"].append("geosite:category-ads-all")
-    result = {"global": True, "lan": settings.get("lan", False), **groups}
+    if settings.get("fallback", "proxy") not in ("proxy", "direct"):
+        raise InvalidRules("Выберите маршрут для остальных адресов.")
+    selective = settings.get("mode") == "normal" and settings.get("fallback") == "direct"
+    if selective and not groups["proxy"]:
+        raise InvalidRules("Добавьте хотя бы один адрес в «Через VPN», иначе весь трафик пойдёт напрямую.")
+    result = {"global": not selective, "lan": settings.get("lan", False), **groups}
     if sum(map(len, groups.values())) > 1024 or len(json.dumps(result)) > 49152:
         raise InvalidRules("Сократите списки: до 1024 правил и 48 КиБ вместе с наборами.")
     return result
@@ -88,4 +93,6 @@ def xray_rules(rules):
         for field, values in (("domain", domains), ("ip", networks)):
             if values:
                 result.append({"type": "field", "inboundTag": ["desktop"], "outboundTag": key, field: values})
+    if not rules["global"]:
+        result.append({"type": "field", "inboundTag": ["desktop"], "network": "tcp,udp", "outboundTag": "direct"})
     return result

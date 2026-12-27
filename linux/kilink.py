@@ -18,6 +18,7 @@ import struct
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, "/usr/lib/kilink")
@@ -38,6 +39,7 @@ HELP = f"""KiLink · фоновая служба для Arch Linux
 
   kilink                      Открыть локальную веб-панель без запуска VPN
   kilink panel                Открыть панель и в консольном сеансе
+  kilink --close-panel        Завершить только веб-панель текущего пользователя
   kilink status               Состояние службы
   kilink start | kilink stop  Подключить или отключить сохранённый профиль
 
@@ -276,7 +278,7 @@ def child(command, env, account, fds=(), output=subprocess.DEVNULL):
 
 def check_network(net):
     require(isinstance(net, dict) and not net.keys() - {"capture", "port", "dns", "mtu"})
-    require(net.get("capture", "tun") in ("tun", "proxy"))
+    require(net.get("capture", "tun") in ("tun", "proxy", "both"))
     for key, default, low, high in (("mtu", 1280, 1280, 1500), ("port", 10809, 1024, 65535)):
         value = net.get(key, default)
         require(type(value) is int and low <= value <= high)
@@ -297,11 +299,12 @@ def xray_config(node, port, password, routes=None, net=None):
             {"protocol": "socks", "listen": "127.0.0.1", "port": port,
              "settings": {"auth": "password", "accounts": [{"user": "probe", "pass": password}]}},
         ],
-        "outbounds": [dict(node, tag="proxy")],
+        "outbounds": [{**{k: v for k, v in node.items() if k != "kiTitle"}, "tag": "proxy"}],
     }
+    mixed = {"protocol": "mixed", "listen": "127.0.0.1",
+             "port": net.get("port", 10809), "settings": {"auth": "noauth"}}
     if proxy:
-        config["inbounds"][0] = {"protocol": "socks", "listen": "127.0.0.1",
-                                 "port": net.get("port", 10809), "settings": {"auth": "noauth"}}
+        config["inbounds"][0] = mixed
         config["inbounds"][1]["tag"] = "health"
         config.update(stats={}, metrics={"tag": "metrics"},
                       policy={"system": {"statsInboundUplink": True, "statsInboundDownlink": True}})
@@ -321,6 +324,17 @@ def xray_config(node, port, password, routes=None, net=None):
             if any(rule["outboundTag"] == tag for rule in routes):
                 config["outbounds"].append({"tag": tag, "protocol": protocol, "settings": {}})
         config["routing"] = {"domainStrategy": "AsIs", "rules": routes}
+    if net.get("capture") == "both":
+        mixed["tag"] = "local"
+        if "sniffing" in config["inbounds"][0]:
+            mixed["sniffing"] = config["inbounds"][0]["sniffing"]
+        config["inbounds"].append(mixed)
+        if routes:
+            config["routing"]["rules"] = [
+                dict(rule, inboundTag=["desktop", "local"])
+                if rule.get("inboundTag") == ["desktop"] and rule["outboundTag"] != "resolver" else rule
+                for rule in routes
+            ]
     return config
 
 
@@ -606,7 +620,33 @@ def controller(uid):
                     conn.sendall(json.dumps(response).encode())
 
 
+def close_panel():
+    """Only stop this user's installed panel, never the service or a reused PID."""
+    if os.geteuid() == 0:
+        raise SystemExit("Запустите kilink --close-panel без sudo.")
+    for path in Path("/proc").iterdir():
+        if not path.name.isdecimal():
+            continue
+        try:
+            if path.stat().st_uid != os.getuid():
+                continue
+            pidfd = os.pidfd_open(int(path.name))
+            try:
+                if (path / "cmdline").read_bytes() != b"python\0-I\0/usr/lib/kilink/panel.py\0":
+                    continue
+                signal.pidfd_send_signal(pidfd, signal.SIGINT)
+                if not select.select([pidfd], [], [], 4)[0]:
+                    raise SystemExit("Дождитесь завершения операции в старой панели и закройте её.")
+                print("Веб-панель завершена. Служба VPN не изменена.")
+            finally:
+                os.close(pidfd)
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+
+
 def main(args):
+    if args == ["--close-panel"]:
+        return close_panel()
     if args == ["panel"] or (not args and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))):
         if os.geteuid() == 0:
             raise SystemExit("Откройте панель командой kilink без sudo.")
@@ -674,6 +714,10 @@ def load_settings(args):
         settings = read_config(CONFIG)
         if args == ["--serve"] and settings.get("boot_mode") and not os.path.exists(MANUAL):
             settings = check_config(dict(settings, mode=settings["boot_mode"]))
+        if settings["mode"] != "vk" and settings.get("groups"):
+            group = settings["groups"][settings.get("selected", 0)]
+            if group >= 0 and not settings["sources"][group].get("enabled", True):
+                raise SystemExit("KiLink: выбранная подписка отключена.")
         check_profile(settings)
         if settings["mode"] == "vk" and not (settings["vk"].get("hashes") or settings["vk"].get("token")):
             account = settings.get("vk_account", {})

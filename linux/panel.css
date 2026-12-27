@@ -100,9 +100,17 @@ label input {display:block;margin:6px 0 12px}
 .bottom p {margin-right:auto}
 .bottom p {font-size:13px;max-width:365px}
 #dirty {font-size:13px;color:var(--orange)}
-#nodes {max-height:250px;overflow:auto}
+#nodes {max-height:365px;overflow:auto;scrollbar-width:thin}
+#feed {border-block:1px solid var(--line);margin:14px 0;padding-top:12px}
+#feed label {display:flex;align-items:center;gap:8px;font-size:14px}
+#feed button {font-size:14px;padding:8px 12px}
+#feed .filter {justify-content:flex-start}
+#group {max-width:100%}
+#current {overflow-wrap:anywhere}
+.node small {display:block;color:var(--muted);font-size:13px;font-weight:450;margin-top:3px;white-space:normal;overflow-wrap:anywhere}
+.node .delay {float:right;margin-left:12px;font-size:13px;color:var(--mint)}
 .node {padding:6px 0;gap:5px}
-.node button:first-child {text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+.node button:first-child {text-align:left;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
 .node .selected {color:var(--mint);border-color:#477668;background:var(--soft)}
 .node button+button {background:transparent;color:var(--muted);font-size:20px;padding:6px 14px}
 .info {padding:14px 0;overflow-wrap:anywhere}

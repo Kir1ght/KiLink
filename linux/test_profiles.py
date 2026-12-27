@@ -12,7 +12,7 @@ class ImportTests(unittest.TestCase):
         body = base64.b64encode(f"{LINK}\n{LINK}\nunsupported://test".encode()).decode().rstrip("=")
         nodes, skipped = gui.import_nodes(body)
         self.assertEqual((len(nodes), skipped), (1, 1))
-        self.assertEqual(gui.describe(nodes[0]), "VLESS  ·  edge.example.org")
+        self.assertEqual(gui.describe(nodes[0]), "VLESS · WS · TLS · edge.example.org:443")
         self.assertEqual(nodes[0]["streamSettings"]["network"], "ws")
 
     def test_rejects_redirects_and_oversized_feeds(self):

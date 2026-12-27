@@ -48,7 +48,7 @@ function traffic(now) {
   $("total").textContent=bytes(now.total);
 }
 function routing() {
-  const cfg={mode:ruleMode};
+  const cfg={mode:ruleMode,fallback:$("fallback").value};
   for (const id of toggles) cfg[id]=$(id).checked;
   for (const id of lists) cfg[id]=$(id).value;
   return cfg;
@@ -60,15 +60,17 @@ function showRules() {
   if (!rulesChanged) {
     const cfg=profile.routing || {};
     ruleMode=cfg.mode || "simple";
+    $("fallback").value=cfg.fallback || "proxy";
     for (const id of toggles) $(id).checked=!!cfg[id];
     for (const id of lists) $(id).value=cfg[id] || "";
   }
   document.querySelectorAll("[data-rules]").forEach(el=>el.setAttribute("aria-pressed",el.dataset.rules===ruleMode));
   $("manualRules").hidden=ruleMode!=="normal";
-  $("exposure").hidden=!($("ru").checked || $("lan").checked || (ruleMode==="normal" && $("direct").value.trim()));
+  const selective=ruleMode==="normal" && $("fallback").value==="direct";
+  $("exposure").hidden=!(selective || $("ru").checked || $("lan").checked || (ruleMode==="normal" && $("direct").value.trim()));
   $("policyInfo").textContent=(ruleMode==="simple" && lists.some(id=>$(id).value.trim()) ?
     "Свои списки сохранены, но сейчас выключены. " : "")+
-    "Остальной трафик — через VPN. "+(mode==="vk" ?
+    (selective ? "Без совпадения трафик идёт напрямую, в том числе при скрытом имени сайта. " : "Остальной трафик — через VPN. ")+(mode==="vk" ?
       "VK: домен должен быть виден при выборе пути. IPv6 заблокирован." :
       "Скрытые имена сайтов могут не распознаться.");
 }
@@ -108,8 +110,14 @@ async function api(action, fields={}) {
   } catch {
     throw Error("Панель недоступна. Откройте KiLink заново из меню приложений.");
   }
+  if (result.error==="Неизвестная команда.") throw Error("После обновления выполните kilink --close-panel, затем kilink.");
   if (result.error) throw Error(result.error);
-  if (result.profile) profile = result.profile;
+  if (result.profile) {
+    profile = result.profile;
+    for (const field of ["nodes","titles","sources","groups","scores"]) {
+      if (!Array.isArray(profile[field])) profile[field]=[];
+    }
+  }
   return result;
 }
 function renderStatus() {
@@ -131,13 +139,16 @@ function renderStatus() {
     "Выберите режим и нажмите «Подключить».";
   if (!active && mode!=="vk" && $("capture").value==="proxy") {
     $("subtitle").textContent="Запустится только прокси на 127.0.0.1:"+$("port").value+". Остальной трафик пойдёт напрямую.";
+  } else if (ruleMode==="normal" && $("fallback").value==="direct" && (!active || !rulesChanged)) {
+    $("subtitle").textContent="VPN только для выбранных адресов. Остальной трафик идёт напрямую.";
   }
   $("power").disabled = !service.state;
   $("systemProxy").disabled = !service.desktop && service.phase!=="proxy";
   $("systemProxy").textContent = service.desktop ? "Вернуть прежний прокси" : "Включить системный прокси";
   $("access").textContent = service.access ? "Отозвать разрешение" : "Разрешить для моего пользователя";
   $("current").textContent=mode==="vk" ? profile.peer || "Добавьте ссылку участника" :
-    profile.nodes?.[profile.selected] || (profile.loaded ? "Добавьте сервер или подписку" : "Профиль закрыт");
+    profile.nodes?.[profile.selected] ? nodeName(profile.selected)+" · "+profile.nodes[profile.selected] :
+      (profile.loaded ? "Добавьте сервер или подписку" : "Профиль закрыт");
   if (service.phase==="proxy") $("subtitle").textContent="Только локальный прокси · приложения без прокси выходят напрямую.";
   $("action").textContent = active ? "Отключить" : "Подключить";
   $("save").disabled = !!active;
@@ -152,6 +163,26 @@ function button(text, title, action) {
   el.textContent=text;
   el.onclick=action;
   return el;
+}
+function nodeName(index) {
+  const group=profile.groups?.[index];
+  return profile.titles?.[index] || `${profile.sources?.[group]?.name || "Сервер"} №${index+1}`;
+}
+function visibleNodes() {
+  const query=$("search").value.trim().toLowerCase(), group=$("group").value;
+  const rows=[];
+  profile.nodes?.forEach((item,index)=>{
+    const source=profile.sources?.[profile.groups?.[index]];
+    if (group!=="" ? String(profile.groups?.[index])!==group : source?.enabled===false) return;
+    const title=nodeName(index);
+    if (!`${title} ${item} ${source?.name||""}`.toLowerCase().includes(query)) return;
+    const ms=profile.scores?.[index];
+    rows.push({index,title,item,ms,disabled:source?.enabled===false});
+  });
+  if ($("order").value==="name") rows.sort((a,b)=>a.title.localeCompare(b.title,"ru",{numeric:true}));
+  const score=row=>row.ms>0 ? row.ms : Infinity;
+  if ($("order").value==="speed") rows.sort((a,b)=>score(a)-score(b));
+  return rows;
 }
 function render() {
   if (profile.loaded && !chosen) mode=profile.mode;
@@ -168,23 +199,39 @@ function render() {
   $("vkAccount").hidden=mode!=="vk";
   $("explain").textContent=mode==="auto" ? "При сбое KiLink попробует следующий сервер из того же профиля." :
     "Используется один сервер. При обрыве KiLink подключится к нему снова.";
-  $("count").textContent = profile.loaded ? `${profile.nodes.length} / 512` : "Профиль закрыт";
+  const rows=visibleNodes();
+  $("count").textContent = !profile.loaded ? "Профиль закрыт" : mode==="vk" ? "" :
+    `${rows.length} из ${profile.nodes.length}`;
+  $("measure").disabled=!rows.some(row=>!row.disabled && !row.item.startsWith("HYSTERIA"));
   const list=$("nodes");
   list.replaceChildren();
-  if (!profile.nodes?.length) {
+  if (!rows.length) {
     const empty=document.createElement("p");
-    empty.textContent=profile.loaded ? "Добавьте сервер или подписку." : "Откройте профиль или вставьте новую ссылку.";
+    empty.textContent=!profile.loaded ? "Откройте профиль или вставьте новую ссылку." :
+      profile.nodes.length ? "Нет совпадений. Проверьте поиск и активные подписки." : "Добавьте сервер или подписку.";
     list.append(empty);
   }
-  profile.nodes?.forEach((item,index)=>{
-    if ($("group").value!=="" && String(profile.groups[index])!==$("group").value) return;
-    if (!item.toLowerCase().includes($("search").value.trim().toLowerCase())) return;
+  rows.forEach(({item,index,title,ms,disabled})=>{
     const row=document.createElement("div");
     row.className="node";
     const selected=index===profile.selected;
-    const node=button(`${selected?"✓  ":""}${item}`,item,()=>edit("select",{index}));
+    const node=button(`${selected?"✓  ":""}${title}`,title+" · "+item,()=>edit("select",{index}));
+    node.disabled=disabled;
+    node.setAttribute("aria-pressed",selected);
+    if (ms!==undefined && ms!==null) {
+      const delay=document.createElement("span");
+      delay.className="delay";
+      delay.textContent=ms>0 ? `${ms} мс` : "Нет ответа";
+      node.prepend(delay);
+    }
+    const details=document.createElement("small");
+    const source=profile.sources[profile.groups[index]];
+    details.textContent=item+(source && !$("group").value ? " · "+source.name : "")+` · №${index+1}`;
+    node.append(details);
     node.classList.toggle("selected",selected);
-    row.append(node,button("×","Удалить сервер",()=>edit("remove",{index})));
+    row.append(node,button("×","Удалить сервер",()=>{
+      if (confirm(`Удалить «${title}»?`)) edit("remove",{index});
+    }));
     list.append(row);
   });
   $("participant").hidden=!profile.peer;
@@ -250,11 +297,20 @@ async function paste() {
   const isVK=mode==="vk";
   const input=$(isVK?"link":"xlink");
   if (!input.value.trim()) throw Error("Сначала вставьте ссылку.");
-  const result=await api(isVK?"participant":"import",{text:input.value.trim(), name:$("sourceName").value});
+  let result;
+  try {
+    result=await api(isVK?"participant":"import",{text:input.value.trim(),name:$("sourceName").value,format:$("responseFormat").value});
+  } catch(e) {
+    if (!isVK) reportImport(e.message,true);
+    throw e;
+  }
   if (!isVK) {
+    reportImport(result.message,false);
+    $("responseFormat").value="auto";
     $("sourceName").value=$("search").value="";
     showGroups();
-    $("group").value=String(profile.sources.length-1);
+    if (profile.sources.length) $("group").value=String(profile.sources.length-1);
+    else reportImport("Работает старая панель. Сохраните изменения и заново откройте KiLink после обновления.",true);
   }
   input.value="";
   if (isVK && !profile.calls && !profile.linked && (!profile.account || profile.expired)) {
@@ -263,6 +319,13 @@ async function paste() {
   }
   return result.message ? result : {message:"Ссылка добавлена. Сохраните профиль или подключитесь."};
 }
+function reportImport(text,error) {
+  const el=$("importResult");
+  el.hidden=!text;
+  el.textContent=text;
+  el.style.color=error?"var(--orange)":"var(--mint)";
+}
+$("xlink").oninput=()=>reportImport("");
 function save(start) {
   return run(async()=>{
     const first=!profile.loaded;
@@ -273,6 +336,7 @@ function save(start) {
     const result=await api(start?"start":"save",{mode,boot:$("boot").value,enabled:$("enabled").checked,
       network:networkChanged ? network() : profile.network, routing:rulesChanged ? routing() : profile.routing});
     pending=chosen=bootChanged=rulesChanged=networkChanged=false;
+    reportImport("");
     return result;
   });
 }
@@ -281,10 +345,11 @@ document.querySelectorAll("[data-mode]").forEach(el=>{
   el.onclick=()=>{mode=el.dataset.mode;pending=chosen=true;render();};
 });
 $("load").onclick=()=>run(async()=>{
+  const discard=pending||profile.dirty;
   const result=await api("load");
   pending=chosen=bootChanged=rulesChanged=networkChanged=false;
   for (const id of ["link","xlink","address","password","hashes"]) $(id).value="";
-  return result;
+  return (!discard && await renew()) || result;
 });
 $("openRules").onclick=()=>run(async()=>{await unlock();});
 function changeRules() {
@@ -292,8 +357,9 @@ function changeRules() {
   $("dirty").hidden=false;
   $("load").textContent="Сбросить изменения";
   showRules();
+  renderStatus();
 }
-for (const id of [...toggles,...lists]) $(id).oninput=changeRules;
+for (const id of [...toggles,...lists,"fallback"]) $(id).oninput=changeRules;
 document.querySelectorAll("[data-rules]").forEach(el=>{
   el.onclick=()=>{ruleMode=el.dataset.rules;changeRules();};
 });
@@ -346,8 +412,9 @@ function showNetwork() {
   }
   const proxy=$("capture").value==="proxy";
   $("tunOptions").hidden=proxy;
-  $("proxyOptions").hidden=!proxy;
+  $("proxyOptions").hidden=$("capture").value==="tun";
   $("netHint").textContent=proxy ? "Укажите адрес прокси в приложениях. Туннель и блокировка при сбое выключены. VK всегда использует TUN." :
+    $("capture").value==="both" ? "TUN работает для вашей учётной записи. Приложения также могут использовать HTTP или SOCKS5 на одном порту. VK использует только TUN." :
     "Рекомендуется. Трафик пользователя проходит через TUN с учётом правил. VK всегда использует TUN.";
 }
 for (const id of ["capture","port","dns","mtu"]) $(id).oninput=()=>{
@@ -360,11 +427,61 @@ for (const id of ["capture","port","dns","mtu"]) $(id).oninput=()=>{
 function showGroups() {
   const sel=$("group"), current=sel.value;
   sel.replaceChildren(new Option("Все профили",""));
-  profile.sources?.forEach((item,index)=>sel.add(new Option(item.name,index)));
+  profile.sources?.forEach((item,index)=>sel.add(new Option(item.name+(item.enabled===false?" · выкл.":""),index)));
   if (current && profile.sources?.[Number(current)]) sel.value=current;
-  $("deleteSource").hidden=sel.value==="";
-  $("refreshSource").hidden=sel.value==="" || !profile.sources[Number(sel.value)].refresh;
+  const source=sel.value!=="" && profile.sources?.[Number(sel.value)];
+  $("feed").hidden=!source;
+  if (!source) return;
+  $("deleteSource").hidden=false;
+  $("refreshSource").hidden=$("autoLabel").hidden=!source.refresh;
+  $("useSource").checked=source.enabled!==false;
+  $("autoSource").checked=!!source.auto;
+  $("autoSource").disabled=!$("useSource").checked;
+  $("restoreSource").hidden=!source.rollback;
+  const info=["Серверов: "+profile.groups.filter(i=>i===Number(sel.value)).length];
+  if (source.skipped) info.push("Пропущено: "+source.skipped);
+  if (source.updated) info.push("Обновлено: "+new Date(source.updated*1000).toLocaleString("ru-RU"));
+  const usage=source.usage||{};
+  if ("download" in usage || "upload" in usage || usage.total)
+    info.push("Трафик: "+bytes((usage.download||0)+(usage.upload||0))+(usage.total?" из "+bytes(usage.total):""));
+  if (usage.expire) info.push((usage.expire*1000>Date.now()?"До ":"Срок истёк: ")+new Date(usage.expire*1000).toLocaleDateString("ru-RU"));
+  $("feedInfo").textContent=info.join(" · ");
 }
+async function renew() {
+  if (!profile.loaded || profile.dirty) return;
+  const due=profile.sources.map((s,group)=>({s,group})).filter(({s})=>
+    s.refresh && s.enabled && s.auto && Date.now()/1000-(s.updated||0)>=86400);
+  if (!due.length || (await api("status")).service.active) return;
+  let failed=0;
+  for (const {group} of due) {
+    message("Обновляем отмеченные подписки…",false,true);
+    try {await api("refreshSource",{group});} catch {failed++;}
+  }
+  const count=due.length-failed;
+  return {message:`Обновлено: ${count}. Ошибок: ${failed}. `+(count?"Проверьте и сохраните изменения.":"Сохранены прежние серверы.")};
+}
+$("order").value=localStorage.getItem("serverOrder")||"speed";
+$("order").onchange=()=>{localStorage.setItem("serverOrder",$("order").value);render();};
+$("measure").onclick=()=>run(async()=>{
+  const targets=new Map();
+  for (const row of visibleNodes()) {
+    if (!row.disabled && !row.item.startsWith("HYSTERIA"))
+      targets.set(row.item.split(" · ").at(-1),row.index);
+  }
+  const indices=[...targets.values()];
+  for (let i=0;i<indices.length;i+=8) {
+    message(`Замеряем TCP через текущую сеть: ${i} из ${indices.length}…`,false,true);
+    await api("measure",{indices:indices.slice(i,i+8)});
+  }
+  return {message:"Задержка TCP через текущую сеть. Доступ в интернет через VPN не проверялся."};
+});
+for (const [id,option] of [["useSource","enabled"],["autoSource","auto"]]) {
+  $(id).onchange=()=>edit("configureSource",{group:$("group").value,option,value:$(id).checked});
+}
+$("restoreSource").onclick=()=>{
+  if (confirm("Вернуть предыдущую копию подписки и приостановить автообновление?"))
+    edit("restoreSource",{group:$("group").value});
+};
 $("search").oninput=$("group").onchange=render;
 $("refreshSource").onclick=()=>edit("refreshSource",{group:$("group").value});
 $("deleteSource").onclick=()=>{
@@ -379,6 +496,7 @@ $("file").onchange=async()=>{
   $("file").value="";
   if (file.size>1048576) return message("Файл больше 1 МиБ.",true);
   $("xlink").value=await file.text();
+  reportImport("");
   if (!$("sourceName").value) $("sourceName").value=file.name.replace(/\.[^.]*$/,"");
 };
 $("access").onclick=()=>run(()=>api(service.access?"revoke":"grant"),"Подтвердите изменение доступа в системном окне.");
@@ -403,6 +521,9 @@ $("theme").onclick=()=>{
 };
 tab("home");
 render();
-run(()=>api("view"),"Открываем панель…");
+run(async()=>{
+  await api("view");
+  return renew();
+},"Открываем панель…");
 setInterval(()=>{if (!document.hidden) refresh(false);},1000);
 document.addEventListener("visibilitychange",()=>{if (!document.hidden) refresh();});
