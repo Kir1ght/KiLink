@@ -1,15 +1,93 @@
 import contextlib
+import json
 import subprocess
 import unittest
 from unittest.mock import MagicMock, patch
 
 import kilink
+import netdelay
 import panel
 import speed
 from profiles import Notice
 
 
 class SelectionTests(unittest.TestCase):
+    def test_worker_sees_only_unique_endpoints_and_recovers_partial_output(self):
+        account = object()
+        server = {"address": "Edge.example.org", "port": 443, "password": "unshared"}
+        nodes = [
+            {"protocol": "trojan", "settings": {"servers": [server]}},
+            {"protocol": "vless", "settings": {"vnext": [dict(server, address="edge.example.org")]}},
+            {"protocol": "hysteria", "settings": server},
+            {"protocol": "vmess", "settings": dict(server, port=444)},
+        ]
+        proc = MagicMock()
+        proc.communicate.side_effect = subprocess.TimeoutExpired(
+            "worker", 1.3, output=b"0 19\n-1 2\n4 3\n1 -1\n1 2")
+        with patch("kilink.child", return_value=contextlib.nullcontext(proc)) as spawn:
+            self.assertEqual({0: 19, 1: 19}, kilink.direct_scores(nodes, [0, 1, 2, 3], account))
+        self.assertIs(account, spawn.call_args.args[2])
+        self.assertEqual([["edge.example.org", 443], ["edge.example.org", 444]],
+                         json.loads(proc.communicate.call_args.args[0]))
+
+    def test_udp_has_no_fabricated_tcp_result(self):
+        with patch("kilink.child") as spawn:
+            self.assertEqual({}, kilink.direct_scores([{"protocol": "hysteria"}], [0], None))
+            spawn.assert_not_called()
+
+    def test_no_private_targets_or_payload_and_dns_not_timed(self):
+        addresses = [(2, 1, 6, "", (ip, 443)) for ip in ("127.0.0.1", "10.0.0.3", "1.1.1.1", "8.8.8.8")]
+        with (
+            patch("netdelay.socket.getaddrinfo", return_value=addresses),
+            patch("netdelay.socket.socket") as make_socket,
+            patch("netdelay.time.monotonic", side_effect=[2, 3, 3.023]),
+        ):
+            sock = make_socket.return_value.__enter__.return_value
+            sock.connect.side_effect = [OSError, None]
+            self.assertEqual(23, netdelay.latency(("edge.example.org", 443)))
+            self.assertEqual([("1.1.1.1", 443), ("8.8.8.8", 443)], [c.args[0] for c in sock.connect.call_args_list])
+            sock.send.assert_not_called()
+            sock.sendall.assert_not_called()
+
+    def test_nearest_endpoint_gets_normal_health_check_if_comparison_unavailable(self):
+        with (
+            patch("kilink.direct_scores", return_value={0: 30, 1: 10}),
+            patch("kilink.compare_https", side_effect=OSError),
+        ):
+            self.assertEqual((1, None, 10), kilink.fastest([{}, {}], [0, 1], None))
+
+    def test_nearer_node_must_pass_https(self):
+        proc = MagicMock()
+        proc.poll.return_value = None
+        ports = {}
+
+        def verify(port, *args, **kwargs):
+            if port == ports[0]:
+                raise TimeoutError
+
+        with (
+            patch("kilink.direct_scores", return_value={0: 8, 1: 30}),
+            patch("kilink.comparison_config", side_effect=lambda nodes, mapping, password: ports.update(mapping)),
+            patch("kilink.child", return_value=contextlib.nullcontext(proc)),
+            patch("kilink.socket.create_connection"),
+            patch("kilink.verify", side_effect=verify),
+        ):
+            index, https, tcp = kilink.fastest([{}, {}], [0, 1], None)
+            self.assertEqual((1, 30), (index, tcp))
+            self.assertGreater(https, 0)
+
+    def test_manual_measurement_cannot_report_tunneled_delay_as_direct(self):
+        ui = panel.Panel()
+        ui.config = {"nodes": []}
+        with patch("panel.status", return_value={"active": True, "phase": "online"}), patch.object(ui, "measure") as test:
+            self.assertRaises(Notice, ui.edit, "measure", {"indices": [0]})
+            test.assert_not_called()
+
+    def test_status_distinguishes_direct_and_https(self):
+        with patch("panel.Path.read_text", side_effect=["online 3 82 12", "starting 3 0 12"]):
+            self.assertEqual(panel.session(), {"phase": "online", "node": 3, "latency": 82, "tcp": 12})
+            self.assertEqual(panel.session(), {"phase": "starting", "node": 3, "latency": None, "tcp": 12})
+
     def test_limit_within_selected_profile(self):
         config = {"nodes": [{}] * 40, "groups": [0, 1] * 20, "selected": 39}
         pool = kilink.candidates(config, [1, 3])
@@ -26,7 +104,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_no_probes_for_single_candidate(self):
         with patch("kilink.child") as spawn:
-            self.assertEqual((1, None), kilink.fastest([{}, {}], [1], None))
+            self.assertEqual((1, None, None), kilink.fastest([{}, {}], [1], None))
             spawn.assert_not_called()
 
     def test_probe_routes_use_one_distinct_exit_per_port(self):
@@ -50,7 +128,7 @@ class SelectionTests(unittest.TestCase):
             patch("kilink.socket.create_connection"),
             patch("kilink.verify", side_effect=TimeoutError) as probe,
         ):
-            self.assertEqual((1, None), kilink.fastest([{}, {}], [1, 0], None))
+            self.assertEqual((1, None, None), kilink.fastest([{}, {}], [1, 0], None))
             self.assertEqual(2, probe.call_count)
 
     def test_choose_once_until_connection_ends_and_skip_failed_winner(self):
@@ -61,7 +139,7 @@ class SelectionTests(unittest.TestCase):
             patch("kilink.meter.account"),
             patch("kilink.report") as report,
             patch("kilink.tunnel") as tun,
-            patch("kilink.fastest", side_effect=[(2, 30), (1, 52)]) as compare,
+            patch("kilink.fastest", side_effect=[(2, 30, 12), (1, 52, 23)]) as compare,
             patch("kilink.run_xray", side_effect=[None, SystemExit]) as start,
             patch("kilink.time.sleep"),
             patch("builtins.print"),
@@ -71,14 +149,14 @@ class SelectionTests(unittest.TestCase):
                 kilink.serve(config)
             self.assertEqual([[0, 1, 2], [0, 1]], [c.args[1] for c in compare.call_args_list])
             self.assertEqual([2, 1], [c.args[0]["id"] for c in start.call_args_list])
-            report.assert_any_call("starting", 2, 30)
-            report.assert_any_call("starting", 1, 52)
+            report.assert_any_call("starting", 2, 30, 12)
+            report.assert_any_call("starting", 1, 52, 23)
             tun.assert_called_once()
 
     def test_status_compatible_with_older_service(self):
         with patch("panel.Path.read_text", side_effect=["online", "online 2 34", "", "retry"]):
             self.assertIsNone(panel.session()["node"])
-            self.assertEqual(panel.session(), {"phase": "online", "node": 2, "latency": 34})
+            self.assertEqual(panel.session(), {"phase": "online", "node": 2, "latency": 34, "tcp": None})
             self.assertEqual("starting", panel.session()["phase"])
             self.assertIsNone(panel.session()["latency"])
 

@@ -9,7 +9,7 @@ let bootChanged = false, chosen = false, messageTimer;
 let ruleMode="simple", rulesChanged=false;
 const toggles=["ru","ads","lan"], lists=["proxy","direct","block"];
 let previous=null, samples=[], nextStatus=0, phaseTimer, connectionTask="";
-let generation=0, testIndex;
+let generation=0, testIndex, canMeasure=false;
 const live=()=>service.active && ["online","vk","proxy"].includes(service.phase);
 const waiting=()=>service.active && !live() && service.phase!=="auth";
 const mbps=n=>n.toLocaleString("ru-RU",{maximumFractionDigits:2})+" Мбит/с";
@@ -158,9 +158,15 @@ function renderStatus() {
   let name=currentMode==="vk" ? profile.peer || "Добавьте ссылку участника" :
     profile.nodes?.[index] ? nodeName(index) : profile.loaded ? "Добавьте сервер или подписку" : "Профиль закрыт";
   if (active && profile.dirty) name="Изменения не применены";
-  if (active && service.phase==="selecting") name="Сравниваем задержку через серверы";
-  $("current").textContent = (names[currentMode] || "KiLink")+" · "+name+(actual && service.latency ? ` · HTTPS ${service.latency} мс` : "");
-  $("current").title=$("current").textContent;
+  if (active && service.phase==="selecting") name="Проверяем задержку и доступ через VPN";
+  const timing=actual && service.tcp ? ` · TCP ${service.tcp} мс` :
+    actual && service.latency ? ` · HTTPS ${service.latency} мс` : "";
+  $("current").textContent = (names[currentMode] || "KiLink")+" · "+name+timing;
+  $("current").title=$("current").textContent+
+    (actual && service.tcp && service.latency ? ` · HTTPS через сервер ${service.latency} мс` : "");
+  const tun=active && service.phase!=="proxy";
+  $("measure").disabled=!!tun || !canMeasure;
+  $("measure").title=tun ? "Для прямого замера остановите туннель KiLink" : "Проверить TCP напрямую до серверов";
   const usable=$("nodes").querySelector(".selectNode.selected:enabled");
   $("speed").disabled=!!active || !usable;
   $("speed").title=active ? "Отключите VPN перед отдельным тестом сервера" :
@@ -274,11 +280,11 @@ function render() {
   $("vkGrid").hidden=mode!=="vk";
   $("add").hidden=mode==="vk";
   $("heading").textContent=mode==="vk" ? "VK Звонки" : "Серверы";
-  $("explain").textContent=mode==="auto" ? "Авто сравнит до 12 серверов выбранного профиля при старте и обрыве. Исправное соединение сохранится." :
+  $("explain").textContent=mode==="auto" ? "Авто: до 12 серверов профиля. Задержка TCP — напрямую, проверка HTTPS — через сервер. Повторный выбор только при обрыве." :
     "Прямой режим всегда подключается к выбранному серверу.";
   const rows=visibleNodes();
   $("count").textContent=profile.loaded && mode!=="vk" ? `${rows.length} из ${profile.nodes.length}` : "";
-  $("measure").disabled=!rows.some(row=>!row.disabled && !row.item.startsWith("HYSTERIA"));
+  canMeasure=rows.some(row=>!row.disabled && !row.item.startsWith("HYSTERIA"));
   const list=$("nodes");
   const before=list.scrollTop;
   list.replaceChildren(...rows.map(serverRow));
@@ -575,10 +581,10 @@ $("measure").onclick=()=>run(async()=>{
   }
   const indices=[...targets.values()];
   for (let i=0;i<indices.length;i+=8) {
-    message(`Замеряем TCP через текущую сеть: ${i} из ${indices.length}…`,false,true);
+    message(`Замеряем TCP напрямую: ${i} из ${indices.length}…`,false,true);
     await api("measure",{indices:indices.slice(i,i+8)});
   }
-  return {message:"Задержка TCP через текущую сеть. Доступ в интернет через VPN не проверялся."};
+  return {message:"Задержка TCP до серверов измерена без туннеля KiLink. Доступ через VPN не проверялся."};
 });
 for (const [id,option] of [["useSource","enabled"],["autoSource","auto"]]) {
   $(id).onchange=()=>edit("configureSource",{group:$("group").value,option,value:$(id).checked});

@@ -10,6 +10,7 @@ from http.client import HTTPException, HTTPSConnection
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 from formats import entries, parse_node
+from netdelay import endpoint
 
 UNIT = "kilink.service"
 SYSTEMCTL = "/usr/bin/systemctl"
@@ -149,12 +150,6 @@ def import_nodes(text, client="auto", metadata=None):
 
 def node_key(node):
     return json.dumps({k: v for k, v in node.items() if k != "kiTitle"}, sort_keys=True)
-
-
-def endpoint(node):
-    settings = node["settings"]
-    servers = settings.get("vnext") or settings.get("servers") or [settings]
-    return servers[0].get("address", ""), servers[0].get("port", 0)
 
 
 def describe(node):

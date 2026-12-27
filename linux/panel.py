@@ -27,6 +27,7 @@ import desktop
 import meter
 import routing
 import speed
+from netdelay import endpoint, latency
 from participant import Login, participant
 from profiles import (
     MODES,
@@ -35,7 +36,6 @@ from profiles import (
     Notice,
     control_path,
     describe,
-    endpoint,
     import_nodes,
     node_key,
     privileged,
@@ -54,7 +54,8 @@ def session():
     try:
         parts = Path("/run/kilink.status").read_text().split()
         return {"phase": parts[0], "node": int(parts[1]) if len(parts) > 1 else None,
-                "latency": int(parts[2]) if len(parts) > 2 else None}
+                "latency": (int(parts[2]) or None) if len(parts) > 2 else None,
+                "tcp": int(parts[3]) if len(parts) > 3 else None}
     except (OSError, ValueError, IndexError):
         return {"phase": "starting"}
 
@@ -68,23 +69,6 @@ def status():
     return {"active": state not in ("failed", "inactive"), "state": state, **current,
             "desktop": desktop.BACKUP.exists(), "access": os.path.exists(control_path()),
             "enabled": info.get("UnitFileState") == "enabled", "manual": Path("/run/kilink.manual").exists()}
-
-
-def latency(address):
-    host, port = address
-    try:
-        for family, kind, proto, _, remote in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
-            ip = ipaddress.ip_address(remote[0])
-            if not ip.is_global or ip.is_multicast:
-                continue
-            with socket.socket(family, kind, proto) as sock:
-                sock.settimeout(2)
-                started = time.monotonic()
-                sock.connect(remote)
-                return max(1, round((time.monotonic() - started) * 1000))
-    except (OSError, ValueError, OverflowError):
-        pass
-    return -1
 
 
 def enabled(cfg, index):
@@ -328,6 +312,9 @@ class Panel:
             self.config.pop("vk_account", None)
             self.login = None
         elif action == "measure":
+            current = status()
+            if current["active"] and current["phase"] != "proxy":
+                raise Notice("Для прямого замера остановите туннель KiLink.")
             return self.measure(data["indices"])
         elif action == "speed":
             index = data["index"]

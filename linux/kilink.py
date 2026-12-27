@@ -25,6 +25,7 @@ if __name__ == "__main__":
     sys.path.insert(0, "/usr/lib/kilink")
 
 import meter
+import netdelay
 import routing
 
 DEVICE = "kilink0"
@@ -378,7 +379,7 @@ def verify(port, password, host, *, stats=False, timeout=5, context=None):
                 require(response.readline(256).split()[1] in (b"200", b"204"))
 
 
-def report(state, index=None, milliseconds=None):
+def report(state, index=None, milliseconds=None, tcp=None):
     # Ephemeral non-secret status for the local panel, never server addresses.
     if os.geteuid() != 0:
         return
@@ -386,10 +387,12 @@ def report(state, index=None, milliseconds=None):
         fd = os.open(STATUS, os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_WRONLY, 0o644)
         with os.fdopen(fd, "w") as stream:
             os.fchmod(fd, 0o644)
-            stream.write(" ".join(str(v) for v in (state, index, milliseconds) if v is not None))
+            if tcp is not None and milliseconds is None:
+                milliseconds = 0
+            stream.write(" ".join(str(v) for v in (state, index, milliseconds, tcp) if v is not None))
 
 
-def run_xray(node, fd, account, routes, net=None, index=None, milliseconds=None):
+def run_xray(node, fd, account, routes, net=None, index=None, milliseconds=None, tcp=None):
     password = secrets.token_hex(24)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -424,7 +427,7 @@ def run_xray(node, fd, account, routes, net=None, index=None, milliseconds=None)
                     verify(port, password, host)
                     if delay != 30:
                         print("Xray: туннель отвечает", flush=True)
-                        report("proxy" if proxy else "online", index, milliseconds)
+                        report("proxy" if proxy else "online", index, milliseconds, tcp)
                     failures = 0
                     delay = 30
                     break
@@ -537,9 +540,44 @@ def candidates(config, failed):
         pool = [i for i in group if i != last] or group
     preferred = first if first in pool else pool[0]
     others = [i for i in pool if i != preferred]
-    if len(others) > 11:
-        others = secrets.SystemRandom().sample(others, 11)
+    if len(others) >= netdelay.LIMIT:
+        others = secrets.SystemRandom().sample(others, netdelay.LIMIT - 1)
     return [preferred, *others]
+
+
+def direct_scores(nodes, pool, account):
+    """Measure outside the TUN as the transport UID. Never relax the user's rules."""
+    targets = {}
+    for i in pool:
+        node = nodes[i]
+        if node.get("protocol") == "hysteria" or not node.get("settings"):
+            continue
+        try:
+            host, port = netdelay.endpoint(node)
+        except (IndexError, TypeError, KeyError, AttributeError):
+            continue
+        if isinstance(host, str) and 1 <= len(host) <= 253 and type(port) is int and 1 <= port <= 65535:
+            targets.setdefault((host.lower(), port), []).append(i)
+    if not targets:
+        return {}
+    indices = list(targets.values())
+    payload = json.dumps(list(targets)).encode() + b"\n"
+    command = ["/usr/bin/python", "-I", "-B", "/usr/lib/kilink/netdelay.py"]
+    with child(command, {}, account, output=subprocess.PIPE) as proc:
+        try:
+            data, _ = proc.communicate(payload, timeout=1.3)
+        except subprocess.TimeoutExpired as exc:
+            # One hung resolver must not discard the completed handshakes.
+            data = exc.output or b""
+    scores = {}
+    for line in data.splitlines(keepends=True):
+        if not line.endswith(b"\n"):
+            continue
+        with contextlib.suppress(ValueError):
+            slot, ms = map(int, line.split())
+            if 0 <= slot < len(indices) and 0 < ms <= 1300:
+                scores.update(dict.fromkeys(indices[slot], ms))
+    return scores
 
 
 def comparison_config(nodes, ports, password):
@@ -558,7 +596,19 @@ def comparison_config(nodes, ports, password):
 
 def fastest(nodes, pool, account):
     if len(pool) == 1:
-        return pool[0], None
+        return pool[0], None, None
+    direct = {}
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        direct = direct_scores(nodes, pool, account)
+    fallback = min(pool, key=lambda i: direct.get(i, float("inf")))
+    winner, https = fallback, None
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        winner, https = compare_https(nodes, pool, account, direct, fallback)
+    return winner, https, direct.get(winner)
+
+
+def compare_https(nodes, pool, account, direct, fallback):
+    """HTTPS validates the exit. TCP to its actual endpoint determines preference."""
     password = secrets.token_hex(24)
     context = ssl.create_default_context()
     with contextlib.ExitStack() as stack:
@@ -591,7 +641,7 @@ def fastest(nodes, pool, account):
             except OSError:
                 time.sleep(.025)
         else:
-            return pool[0], None
+            return fallback, None
         tasks = {workers.submit(probe, port): i for i, port in ports.items()}
         pending = set(tasks)
         deadline = time.monotonic() + 2.2
@@ -603,12 +653,15 @@ def fastest(nodes, pool, account):
                 if ms is not None:
                     times[tasks[task]] = ms
             if times:
-                # Let simultaneous replies finish, without waiting for slow or dead nodes.
-                deadline = min(deadline, time.monotonic() + .04)
+                best = min(direct.get(i, float("inf")) for i in times)
+                # Give closer endpoints time to authenticate even when a more distant
+                # server has a faster onward route to the check site.
+                if all(direct.get(tasks[task], float("inf")) >= best for task in pending):
+                    deadline = min(deadline, time.monotonic() + .04)
         if times:
-            winner = min(times, key=lambda i: (times[i], pool.index(i)))
+            winner = min(times, key=lambda i: (direct.get(i, float("inf")), times[i], pool.index(i)))
             return winner, times[winner]
-    return pool[0], None
+    return fallback, None
 
 
 def serve(config):
@@ -638,16 +691,15 @@ def serve(config):
                 if mode == "vk":
                     run_vk(vk, fd, account, routes)
                 else:
-                    ms = None
+                    ms = tcp = None
                     if mode == "auto":
                         pool = candidates(config, failed)
                         index = pool[0]
                         if len(pool) > 1:
                             report("selecting")
-                            with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
-                                index, ms = fastest(config["nodes"], pool, account)
-                    report("starting", index, ms)
-                    run_xray(config["nodes"][index], fd, account, routes, net, index, ms)
+                            index, ms, tcp = fastest(config["nodes"], pool, account)
+                    report("starting", index, ms, tcp)
+                    run_xray(config["nodes"][index], fd, account, routes, net, index, ms, tcp)
             except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
                 pass
             report("retry")
