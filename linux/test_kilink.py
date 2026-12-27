@@ -12,7 +12,8 @@ class ServiceTests(unittest.TestCase):
         self.config = json.loads(Path(__file__).with_name("config.example.json").read_text())
 
     def test_help_before_config_or_privilege_check(self):
-        with patch("kilink.read_config") as read, patch("kilink.os.geteuid") as uid, \
+        with patch.dict("os.environ", {}, clear=True), patch("kilink.read_config") as read, \
+                patch("kilink.os.geteuid") as uid, \
                 patch("kilink.serve") as serve, patch("builtins.print") as output:
             for args in ([], ["-h"], ["--help"]):
                 kilink.main(args)
@@ -21,6 +22,22 @@ class ServiceTests(unittest.TestCase):
             uid.assert_not_called()
             read.assert_not_called()
             serve.assert_not_called()
+
+    def test_graphical_session_launches_gui_without_config(self):
+        with patch.dict("os.environ", {"DISPLAY": ":1"}), patch("kilink.os.geteuid", return_value=1000), \
+                patch("kilink.os.execv", side_effect=SystemExit) as execute, patch("kilink.read_config") as read:
+            self.assertRaises(SystemExit, kilink.main, [])
+            execute.assert_called_once_with("/usr/bin/python", ["python", "-I", "/usr/lib/kilink/gui.py"])
+            read.assert_not_called()
+
+    def test_terminal_controls_are_explicit(self):
+        with patch("kilink.os.geteuid", return_value=1000), \
+                patch("kilink.os.execv", side_effect=SystemExit) as execute:
+            for command in ("start", "stop", "status"):
+                self.assertRaises(SystemExit, kilink.main, [command])
+                argv = execute.call_args.args[1]
+                self.assertEqual(argv[-2:], [command, "kilink.service"])
+                self.assertEqual(argv[0] == "/usr/bin/sudo", command != "status")
 
     def test_missing_profile_and_invalid_json(self):
         with patch("kilink.os.geteuid", return_value=0), patch("kilink.read_config") as read:
@@ -34,7 +51,9 @@ class ServiceTests(unittest.TestCase):
                 patch("kilink.read_config", return_value=self.config), patch("kilink.serve") as serve:
             for mode in ("auto", "direct", "vk"):
                 self.config["mode"] = mode
-                self.assertRaisesRegex(SystemExit, "пример", kilink.main, ["--serve"])
+                with self.assertRaises(SystemExit) as error, patch("builtins.print"):
+                    kilink.main(["--serve"])
+                self.assertEqual(error.exception.code, 78)
             serve.assert_not_called()
 
     def test_check_does_not_start_vpn(self):

@@ -26,6 +26,10 @@ XRAY = "/usr/bin/xray"
 VK = "/usr/lib/kilink/client"
 HELP = f"""KiLink · фоновая служба для Arch Linux
 
+  kilink                      Открыть окно управления без запуска VPN
+  kilink status               Состояние службы
+  kilink start | kilink stop  Подключить или отключить сохранённый профиль
+
 Первый запуск:
   sudo kilink --init          Создать шаблон, сохранив существующий профиль
   sudoedit {CONFIG}
@@ -81,15 +85,16 @@ def read_config(path):
         return check_config(json.load(stream))
 
 
-def init_config():
-    uid = os.environ.get("SUDO_UID", "")
+def caller_uid():
+    uid = os.environ.get("SUDO_UID") or os.environ.get("PKEXEC_UID", "")
     if not uid.isdecimal() or not 1000 <= int(uid) < 65534:
-        raise SystemExit("KiLink: выполните sudo kilink --init из-под обычного пользователя.")
-    with open(EXAMPLE, encoding="utf-8") as source:
-        config = json.load(source)
-    config["uid"] = int(uid)
-    data = json.dumps(check_config(config), indent=2) + "\n"
-    directory, name = os.path.split(CONFIG)
+        raise SystemExit("KiLink: запустите команду из-под обычного пользователя.")
+    return int(uid)
+
+
+@contextlib.contextmanager
+def profile_dir():
+    directory = os.path.dirname(CONFIG)
     try:
         os.mkdir(directory, 0o700)
     except FileExistsError:
@@ -99,6 +104,20 @@ def init_config():
         info = os.fstat(parent)
         if info.st_uid != 0 or info.st_mode & 0o022:
             raise SystemExit(f"KiLink: проверьте владельца root и права 0700 на {directory}.")
+        fcntl.flock(parent, fcntl.LOCK_EX)
+        yield parent
+    finally:
+        os.close(parent)
+
+
+def init_config():
+    uid = caller_uid()
+    with open(EXAMPLE, encoding="utf-8") as source:
+        config = json.load(source)
+    config["uid"] = uid
+    data = json.dumps(check_config(config), indent=2) + "\n"
+    name = os.path.basename(CONFIG)
+    with profile_dir() as parent:
         try:
             fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
         except FileExistsError:
@@ -107,9 +126,44 @@ def init_config():
             with os.fdopen(fd, "w", encoding="utf-8") as output:
                 output.write(data)
             print(f"KiLink: создан шаблон для UID {uid}. VPN не запускался.")
-    finally:
-        os.close(parent)
     print(f"Укажите параметры сервера: sudoedit {CONFIG}\nПроверка: sudo kilink --check")
+
+
+def profile_request(request):
+    """Local GUI pipe. Never put profiles on the command line or in the journal."""
+    uid = caller_uid()
+    name = os.path.basename(CONFIG)
+    with profile_dir() as parent:
+        try:
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            current = read_config(CONFIG)
+            require(current["uid"] == uid)
+            revision = f"{info.st_ino}:{info.st_mtime_ns}"
+        except FileNotFoundError:
+            current, revision = None, ""
+        if request["action"] == "read":
+            return {"profile": current, "revision": revision}
+        require(request["action"] == "save")
+        if request["revision"] != revision:
+            return {"error": "Профиль изменён. Загрузите его заново."}
+        config = check_config(request["profile"])
+        require(config["uid"] == uid)
+        check_profile(config)
+        data = json.dumps(config, allow_nan=False).encode()
+        require(len(data) <= 1024 * 1024)
+        temp = f".profile-{secrets.token_hex(12)}"
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+                info = os.fstat(stream.fileno())
+            os.replace(temp, name, src_dir_fd=parent, dst_dir_fd=parent)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temp, dir_fd=parent)
+        return {"revision": f"{info.st_ino}:{info.st_mtime_ns}"}
 
 
 def check_profile(config):
@@ -349,20 +403,53 @@ def stop(*_):
 
 
 def main(args):
+    if not args and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        if os.geteuid() == 0:
+            raise SystemExit("Откройте окно командой kilink без sudo.")
+        os.execv("/usr/bin/python", ["python", "-I", "/usr/lib/kilink/gui.py"])
     if not args or args in (["--help"], ["-h"]):
         print(HELP)
         return
-    if args not in (["--init"], ["--check"], ["--serve"]):
+    if args in (["status"], ["start"], ["stop"]):
+        command = ["/usr/bin/systemctl", args[0], "kilink.service"]
+        if args != ["status"] and os.geteuid() != 0:
+            command.insert(0, "/usr/bin/sudo")
+        os.execv(command[0], command)
+    if args not in (["--init"], ["--check"], ["--serve"], ["--profile"]):
         raise SystemExit("KiLink: неизвестная команда. Справка: kilink --help")
     if os.geteuid() != 0:
         command = "sudo systemctl start kilink" if args == ["--serve"] else f"sudo kilink {args[0]}"
         raise SystemExit(f"KiLink: нужны права администратора. Команда: {command}")
     try:
+        settings = load_settings(args)
+    except SystemExit as error:
+        if args != ["--serve"] or not isinstance(error.code, str):
+            raise
+        print(error.code, file=sys.stderr)
+        raise SystemExit(78) from None
+    if args == ["--check"]:
+        print(f"KiLink: режим {settings['mode']}, структура проверена без подключения.")
+    elif args == ["--serve"]:
+        try:
+            serve(settings)
+        except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError) as exc:
+            raise SystemExit(f"KiLink: {type(exc).__name__}. Проверьте службу, права и маршруты.") from None
+
+
+def load_settings(args):
+    try:
+        if args == ["--profile"]:
+            require(not sys.stdin.isatty() and not sys.stdout.isatty())
+            data = sys.stdin.buffer.read(2**21 + 1)
+            require(len(data) <= 2**21)
+            print(json.dumps(profile_request(json.loads(data))))
+            return
         if args == ["--init"]:
             init_config()
             return
         settings = read_config(CONFIG)
         check_profile(settings)
+        return settings
     except FileNotFoundError as exc:
         if exc.filename == EXAMPLE:
             raise SystemExit("KiLink: шаблон отсутствует. Переустановите пакет kilink.") from None
@@ -373,13 +460,6 @@ def main(args):
         raise SystemExit(f"KiLink: проверьте доступ к {CONFIG} и каталогу профиля.") from None
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         raise SystemExit(f"KiLink: проверьте uid, mode и параметры выбранного режима в {CONFIG}.") from None
-    if args == ["--check"]:
-        print(f"KiLink: режим {settings['mode']}, структура проверена без подключения.")
-        return
-    try:
-        serve(settings)
-    except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError) as exc:
-        raise SystemExit(f"KiLink: {type(exc).__name__}. Проверьте службу, права и маршруты.") from None
 
 
 if __name__ == "__main__":

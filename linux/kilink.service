@@ -7,6 +7,7 @@ ConditionPathExists=/etc/kilink/config.json
 [Service]
 ExecStart=/usr/bin/kilink --serve
 Restart=on-failure
+RestartPreventExitStatus=78
 RestartSec=10
 KillMode=mixed
 TimeoutStopSec=15
