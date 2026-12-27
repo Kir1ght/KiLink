@@ -27,7 +27,7 @@ class ServiceTests(unittest.TestCase):
         with patch.dict("os.environ", {"DISPLAY": ":1"}), patch("kilink.os.geteuid", return_value=1000), \
                 patch("kilink.os.execv", side_effect=SystemExit) as execute, patch("kilink.read_config") as read:
             self.assertRaises(SystemExit, kilink.main, [])
-            execute.assert_called_once_with("/usr/bin/python", ["python", "-I", "/usr/lib/kilink/gui.py"])
+            execute.assert_called_once_with("/usr/bin/python", ["python", "-I", "/usr/lib/kilink/panel.py"])
             read.assert_not_called()
 
     def test_terminal_controls_are_explicit(self):
@@ -36,7 +36,8 @@ class ServiceTests(unittest.TestCase):
             for command in ("start", "stop", "status"):
                 self.assertRaises(SystemExit, kilink.main, [command])
                 argv = execute.call_args.args[1]
-                self.assertEqual(argv[-2:], [command, "kilink.service"])
+                expected = ["/usr/bin/kilink", "--start"] if command == "start" else [command, "kilink.service"]
+                self.assertEqual(argv[-2:], expected)
                 self.assertEqual(argv[0] == "/usr/bin/sudo", command != "status")
 
     def test_missing_profile_and_invalid_json(self):

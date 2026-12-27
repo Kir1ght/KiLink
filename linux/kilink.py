@@ -1,11 +1,13 @@
 #!/usr/bin/python -I
 """Foreground supervisor for kilink.service. Only the supervisor manages routes."""
+import base64
 import contextlib
 import fcntl
 import ipaddress
 import json
 import os
 import pwd
+import re
 import secrets
 import select
 import signal
@@ -24,13 +26,17 @@ EXAMPLE = "/usr/share/kilink/config.example.json"
 IP = "/usr/bin/ip"
 XRAY = "/usr/bin/xray"
 VK = "/usr/lib/kilink/client"
+MANUAL = "/run/kilink.manual"
+STATUS = "/run/kilink.status"
 HELP = f"""KiLink · фоновая служба для Arch Linux
 
-  kilink                      Открыть окно управления без запуска VPN
+  kilink                      Открыть локальную веб-панель без запуска VPN
+  kilink panel                Открыть панель и в консольном сеансе
   kilink status               Состояние службы
   kilink start | kilink stop  Подключить или отключить сохранённый профиль
 
-Первый запуск:
+В панели: откройте профиль и добавьте подписку или ссылку участника.
+Для настройки вручную:
   sudo kilink --init          Создать шаблон, сохранив существующий профиль
   sudoedit {CONFIG}
   sudo kilink --check         Проверить файл без подключения
@@ -40,7 +46,7 @@ HELP = f"""KiLink · фоновая служба для Arch Linux
 
 Управление после настройки:
   systemctl status kilink       Состояние службы
-  sudo systemctl start kilink   Подключить VPN
+  kilink start                  Подключить выбранный вручную режим
   sudo systemctl stop kilink    Отключить VPN
   sudo systemctl enable kilink  Включить автозапуск при загрузке
 
@@ -59,10 +65,23 @@ def check_config(config):
     if mode == "vk":
         vk = config["vk"]
         host, port = vk["peer"].rsplit(":", 1)
-        ipaddress.IPv4Address(host)
+        try:
+            address = ipaddress.ip_address(host.strip("[]"))
+        except ValueError:
+            require(len(host) <= 253 and host.lower() != "localhost" and
+                    all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,62}", label) for label in host.split(".")))
+        else:
+            require(not (address.is_loopback or address.is_unspecified or address.is_multicast))
         require(port.isdigit() and 1 <= int(port) <= 65535)
-        for field in ("hashes", "password"):
-            require(isinstance(vk[field], str) and 0 < len(vk[field]) < 16000 and "\0" not in vk[field])
+        token = vk.get("token") or config.get("vk_account", {}).get("token")
+        credential = vk.get("hashes") or token
+        # A participant link may be saved before login or kept after signing out.
+        values = [vk["password"]]
+        if credential:
+            values.append(credential)
+        for value in values:
+            require(isinstance(value, str) and 0 < len(value) < 16000 and "\0" not in value)
+        require(not (vk.get("hashes") and vk.get("token")))
         require(type(vk.get("workers", 4)) is int and 1 <= vk.get("workers", 4) <= 32)
     else:
         nodes = config["nodes"]
@@ -149,6 +168,8 @@ def profile_request(request):
         config = check_config(request["profile"])
         require(config["uid"] == uid)
         check_profile(config)
+        if config.get("boot_mode"):
+            check_profile(check_config(dict(config, mode=config["boot_mode"])))
         data = json.dumps(config, allow_nan=False).encode()
         require(len(data) <= 1024 * 1024)
         temp = f".profile-{secrets.token_hex(12)}"
@@ -170,7 +191,7 @@ def check_profile(config):
     if config["mode"] == "vk":
         vk = config["vk"]
         if vk["peer"] == "192.0.2.1:9000" or any(
-            vk[key].startswith("REPLACE_WITH_") for key in ("hashes", "password")
+            vk.get(key, "").startswith("REPLACE_WITH_") for key in ("hashes", "password")
         ):
             raise SystemExit(f"KiLink: замените пример vk.peer, vk.hashes и vk.password в {CONFIG}.")
     else:
@@ -278,6 +299,17 @@ def verify(port, password, host):
                 require(response.readline(256).split()[1] in (b"200", b"204"))
 
 
+def report(state):
+    # Ephemeral non-secret status for the local panel, never server addresses.
+    if os.geteuid() != 0:
+        return
+    with contextlib.suppress(OSError):
+        fd = os.open(STATUS, os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_WRONLY, 0o644)
+        with os.fdopen(fd, "w") as stream:
+            os.fchmod(fd, 0o644)
+            stream.write(state)
+
+
 def run_xray(node, fd, account):
     password = secrets.token_hex(24)
     with socket.socket() as sock:
@@ -300,6 +332,7 @@ def run_xray(node, fd, account):
                     verify(port, password, host)
                     if delay != 30:
                         print("Xray: туннель отвечает", flush=True)
+                        report("online")
                     failures = 0
                     delay = 30
                     break
@@ -333,16 +366,33 @@ def send_tun(name, fd, pid, uid):
         require(socket.send_fds(conn, [b"\x01"], [fd]) == 1 and conn.recv(1) == b"\x01")
 
 
+def vk_command(profile, name):
+    automatic = not profile.get("hashes")
+    args = [VK, "--peer", profile["peer"], "--vk-auth-mode", "auto_js" if automatic else "vkcalls",
+            "--tun-uds", name, "--workers", str(profile.get("workers", 4))]
+    env = {"CSQTT_PASSWORD": profile["password"], "CSQTT_EVENTS": "1"}
+    bootstrap = None
+    if automatic:
+        args.extend(["--vk-hash-mode", "auto_js"])
+        payload = json.dumps({"token": profile["token"]}).encode()
+        bootstrap = b"VK_JS_BOOTSTRAP:" + base64.b64encode(payload) + b"\n"
+    else:
+        env["KILINK_VK"] = profile["hashes"]
+    return args, env, bootstrap
+
+
 def run_vk(profile, fd, account):
     name = "kilink_" + secrets.token_hex(18)
-    args = [VK, "--peer", profile["peer"], "--vk-auth-mode", "vkcalls",
-            "--tun-uds", name, "--workers", str(profile.get("workers", 4))]
-    env = {"KILINK_VK": profile["hashes"], "CSQTT_PASSWORD": profile["password"], "CSQTT_EVENTS": "1"}
+    args, env, bootstrap = vk_command(profile, name)
     with child(args, env, account, output=subprocess.PIPE) as proc:
+        if bootstrap:
+            proc.stdin.write(bootstrap)
+            proc.stdin.flush()
         deadline = time.monotonic() + 120
         buffer = b""
         active = None
-        while proc.poll() is None:
+        # A short-lived client may already have exited with an unread error in the pipe.
+        while True:
             if not active and time.monotonic() >= deadline:
                 return
             if not select.select([proc.stdout], [], [], 2)[0]:
@@ -354,6 +404,11 @@ def run_vk(profile, fd, account):
             require(len(buffer) <= 1024 * 1024)
             while b"\n" in buffer:
                 line, buffer = buffer.split(b"\n", 1)
+                if line.startswith(b"__CSQTT_EVENT__|ERROR|") and (b"vk_auth" in line or b"vk_limit" in line):
+                    report("auth")
+                    # Preserve the TUN until explicit stop. Repeated attempts can lock the account.
+                    while True:
+                        signal.pause()
                 if line.startswith(b"__CSQTT_EVENT__|TUN_LOST|"):
                     return
                 address = vk_address(line)
@@ -366,6 +421,7 @@ def run_vk(profile, fd, account):
                 send_tun(name, fd, proc.pid, account.pw_uid)
                 ip("-4", "route", "replace", "default", "dev", DEVICE, "table", TABLE)
                 active = address
+                report("vk")
                 print("VK Звонки: интерфейс передан клиенту", flush=True)
 
 
@@ -373,22 +429,27 @@ def serve(config):
     account = pwd.getpwnam("kilink")
     require(0 < account.pw_uid < 1000 and account.pw_gid != 0)
     mode = config["mode"]
+    vk = dict(config.get("vk") or {}) if mode == "vk" else {}
+    if mode == "vk" and not vk.get("hashes") and not vk.get("token"):
+        vk["token"] = config["vk_account"]["token"]
     if not os.access(VK if mode == "vk" else XRAY, os.X_OK):
         raise SystemExit("KiLink: установите клиент VK" if mode == "vk" else "KiLink: установите xray")
     index = config.get("selected", 0)
     backoff = 1
+    report("starting")
     with tunnel(config["uid"], mode == "vk") as fd:
         while True:
             started = time.monotonic()
             try:
                 if mode == "vk":
-                    run_vk(config["vk"], fd, account)
+                    run_vk(vk, fd, account)
                 else:
                     run_xray(config["nodes"][index], fd, account)
             except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
                 pass
             if mode == "auto":
                 index = (index + 1) % len(config["nodes"])
+            report("retry")
             if time.monotonic() - started > 90:
                 backoff = 1
             print(f"{mode}: повторное подключение через {backoff} с", flush=True)
@@ -403,19 +464,21 @@ def stop(*_):
 
 
 def main(args):
-    if not args and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    if args == ["panel"] or (not args and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))):
         if os.geteuid() == 0:
-            raise SystemExit("Откройте окно командой kilink без sudo.")
-        os.execv("/usr/bin/python", ["python", "-I", "/usr/lib/kilink/gui.py"])
+            raise SystemExit("Откройте панель командой kilink без sudo.")
+        os.execv("/usr/bin/python", ["python", "-I", "/usr/lib/kilink/panel.py"])
     if not args or args in (["--help"], ["-h"]):
         print(HELP)
         return
     if args in (["status"], ["start"], ["stop"]):
         command = ["/usr/bin/systemctl", args[0], "kilink.service"]
+        if args == ["start"]:
+            command = ["/usr/bin/kilink", "--start"]
         if args != ["status"] and os.geteuid() != 0:
             command.insert(0, "/usr/bin/sudo")
         os.execv(command[0], command)
-    if args not in (["--init"], ["--check"], ["--serve"], ["--profile"]):
+    if args not in (["--init"], ["--check"], ["--serve"], ["--profile"], ["--start"]):
         raise SystemExit("KiLink: неизвестная команда. Справка: kilink --help")
     if os.geteuid() != 0:
         command = "sudo systemctl start kilink" if args == ["--serve"] else f"sudo kilink {args[0]}"
@@ -427,7 +490,12 @@ def main(args):
             raise
         print(error.code, file=sys.stderr)
         raise SystemExit(78) from None
-    if args == ["--check"]:
+    if args == ["--start"]:
+        # /run is cleared on reboot. Manual starts in this boot use the current profile.
+        fd = os.open(MANUAL, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+        os.execv("/usr/bin/systemctl", ["systemctl", "start", "kilink.service"])
+    elif args == ["--check"]:
         print(f"KiLink: режим {settings['mode']}, структура проверена без подключения.")
     elif args == ["--serve"]:
         try:
@@ -448,7 +516,13 @@ def load_settings(args):
             init_config()
             return
         settings = read_config(CONFIG)
+        if args == ["--serve"] and settings.get("boot_mode") and not os.path.exists(MANUAL):
+            settings = check_config(dict(settings, mode=settings["boot_mode"]))
         check_profile(settings)
+        if settings["mode"] == "vk" and not (settings["vk"].get("hashes") or settings["vk"].get("token")):
+            account = settings.get("vk_account", {})
+            if not account.get("token") or account.get("expires", 0) <= time.time():
+                raise SystemExit("KiLink: нужен действующий вход в VK. Войдите в панели kilink.")
         return settings
     except FileNotFoundError as exc:
         if exc.filename == EXAMPLE:

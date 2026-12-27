@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>KiLink · Управление VPN</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script defer src="/panel.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 42 42" aria-hidden="true"><rect width="42" height="42" rx="13"/>
+    <path d="M12 11v20m17-20L18 22l10 9M12 23h6"/></svg>KiLink</div>
+  <span class="local">127.0.0.1 · Linux</span>
+  <button id="load">Открыть профиль</button>
+</header>
+<main>
+  <section class="hero">
+    <svg class="paths" viewBox="0 0 650 240" preserveAspectRatio="none" aria-hidden="true">
+      <g id="curves"></g>
+    </svg>
+    <div>
+      <div class="eyebrow"><i></i><span id="phase">Состояние службы</span></div>
+      <h1 id="state">Проверка…</h1>
+      <p id="subtitle">Подключение работает независимо от вкладки.</p>
+    </div>
+    <button id="power" disabled><svg viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M16 3v12M9 7a12 12 0 1 0 14 0"/></svg><span>Подключить</span></button>
+  </section>
+  <div class="grid">
+    <section class="card editor">
+      <div class="row"><h2>Подключение</h2><span id="dirty" hidden>Есть изменения</span></div>
+      <div class="modes" role="group" aria-label="Режим подключения">
+        <button data-mode="auto">Авто</button>
+        <button data-mode="direct">Прямой</button>
+        <button data-mode="vk">VK Звонки</button>
+      </div>
+      <div id="xray">
+        <p id="explain"></p>
+        <div class="row"><h3>Серверы</h3><span id="count"></span></div>
+        <div id="nodes"></div>
+        <label for="xlink">Подписка или сервер</label>
+        <div class="entry">
+          <input type="password" id="xlink" placeholder="https://, vless:// или trojan://" autocomplete="off">
+          <button id="import">Импорт</button>
+        </div>
+      </div>
+      <div id="vk" hidden>
+        <h3>Участник</h3>
+        <p>Вставьте ссылку от владельца сервера. KiLink сам заполнит параметры звонка.</p>
+        <div class="entry">
+          <input type="password" id="link" aria-label="Ссылка участника" placeholder="csqtt://" autocomplete="off">
+          <button id="apply">Добавить</button>
+        </div>
+        <div class="row info" id="participant" hidden>
+          <div><strong id="peer"></strong><p id="source"></p></div>
+          <button id="forget">Удалить</button>
+        </div>
+        <details>
+          <summary>Ввести параметры вручную</summary>
+          <label>Адрес сервера<input id="address" placeholder="Сервер:порт" autocomplete="off"></label>
+          <label>Хеши звонков<input id="hashes" type="password" autocomplete="off"></label>
+          <label>Пароль туннеля<input id="password" type="password" autocomplete="off"></label>
+          <label>Потоки<input id="workers" type="number" min="1" max="32" value="4"></label>
+          <button id="manual">Применить параметры</button>
+        </details>
+      </div>
+      <div class="bottom">
+        <p id="hint">Для чтения и записи профиля может понадобиться пароль sudo в терминале.</p>
+        <button class="primary" id="save">Сохранить</button>
+      </div>
+    </section>
+    <aside>
+      <section class="card">
+        <div class="row">
+          <h2>Автозапуск</h2>
+          <input type="checkbox" role="switch" id="enabled" aria-label="Подключать при загрузке системы">
+        </div>
+        <p>Подключать VPN при загрузке Linux, ещё до открытия панели.</p>
+        <label for="boot">Режим при загрузке</label>
+        <select id="boot"><option value="auto">Авто</option><option value="direct">Прямой</option>
+          <option value="vk">VK Звонки</option></select>
+      </section>
+      <section class="card">
+        <div class="row"><h2>Аккаунт VK</h2><span class="vkicon">VK</span></div>
+        <p id="account">Для ссылок с данными звонков вход не требуется.</p>
+        <details id="auth">
+          <summary>Войти через VK ID</summary>
+          <p>Для входа нужен ID приложения VK ID с разрешённым адресом возврата:</p>
+          <code>http://127.0.0.1:24980/vk/callback</code>
+          <label>ID приложения<input id="client" inputmode="numeric" placeholder="ID приложения VK ID"></label>
+          <button id="login">Перейти на id.vk.ru</button>
+        </details>
+        <button id="logout" hidden>Выйти из аккаунта</button>
+      </section>
+    </aside>
+  </div>
+  <footer><span>KiLink 2.4.9-4</span><span>Закрытие вкладки не отключает VPN</span></footer>
+</main>
+<div id="notice" role="status" hidden></div>
+</body>
+</html>

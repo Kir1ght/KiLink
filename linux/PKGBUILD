@@ -1,11 +1,11 @@
 pkgname=kilink
 pkgver=2.4.9
-pkgrel=3
-pkgdesc='Background VPN for Xray and VK Calls'
+pkgrel=4
+pkgdesc='Local web panel and background VPN for Xray and VK Calls'
 arch=('x86_64')
 url='https://github.com/Kir1ght/KiLink'
 license=('LicenseRef-PolyForm-Noncommercial-1.0.0')
-depends=('glibc' 'gcc-libs' 'iproute2' 'python' 'systemd' 'ca-certificates' 'python-pyqt6' 'sudo')
+depends=('glibc' 'gcc-libs' 'iproute2' 'python' 'systemd' 'ca-certificates' 'python-cryptography' 'xdg-utils' 'sudo')
 optdepends=('xray>=26.11.9: automatic and direct Xray modes')
 makedepends=('rust')
 # GCC LTO objects from aws-lc-sys cannot be linked by rust-lld.
@@ -22,7 +22,7 @@ build() {
 package() {
     install -Dm755 "$srcdir/target/release/client" "$pkgdir/usr/lib/kilink/client"
     install -Dm755 "$startdir/kilink.py" "$pkgdir/usr/bin/kilink"
-    install -Dm644 "$startdir/gui.py" "$pkgdir/usr/lib/kilink/gui.py"
+    install -Dm644 -t "$pkgdir/usr/lib/kilink/" "$startdir"/{panel.py,profiles.py,participant.py,index.html,panel.css,panel.js}
     install -Dm644 "$startdir/kilink.service" "$pkgdir/usr/lib/systemd/system/kilink.service"
     install -Dm644 "$startdir/kilink.conf" "$pkgdir/usr/lib/sysusers.d/kilink.conf"
     install -Dm644 "$startdir/config.example.json" "$pkgdir/usr/share/kilink/config.example.json"
