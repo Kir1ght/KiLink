@@ -8,7 +8,11 @@ let profile = {}, service = {}, mode = "auto", pending = false, busy = false, po
 let bootChanged = false, chosen = false, messageTimer;
 let ruleMode="simple", rulesChanged=false;
 const toggles=["ru","ads","lan"], lists=["proxy","direct","block"];
-let previous=null, samples=[], nextStatus=0;
+let previous=null, samples=[], nextStatus=0, phaseTimer, connectionTask="";
+let generation=0, testIndex;
+const live=()=>service.active && ["online","vk","proxy"].includes(service.phase);
+const waiting=()=>service.active && !live() && service.phase!=="auth";
+const mbps=n=>n.toLocaleString("ru-RU",{maximumFractionDigits:2})+" Мбит/с";
 
 function bytes(value) {
   const units=["Б","КиБ","МиБ","ГиБ","ТиБ","ПиБ"];
@@ -74,7 +78,7 @@ function showRules() {
       "VK: домен должен быть виден при выборе пути. IPv6 заблокирован." :
       "Скрытые имена сайтов могут не распознаться.");
 }
-// Same 5×5 sheet and 40 ms per step as Android. Status drives the face, never a click.
+// The portrait and colour reflect confirmed service state, including reconnects.
 let faceFrame=0, faceTarget=0, faceAnimation=0, manualStop=false;
 function portrait(online) {
   const target=online ? 24 : 0;
@@ -84,7 +88,7 @@ function portrait(online) {
   const start=performance.now(), from=faceFrame;
   const animate=(online || manualStop) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   function draw(now) {
-    const step=Math.min(Math.abs(target-from),Math.max(0,Math.round((now-start)/40)));
+    const step=Math.min(Math.abs(target-from),Math.max(0,Math.round((now-start)/24)));
     faceFrame=animate ? from+Math.sign(target-from)*step : target;
     $("portrait").style.backgroundPosition=`${faceFrame%5*25}% ${Math.floor(faceFrame/5)*25}%`;
     if (faceFrame!==target) faceAnimation=requestAnimationFrame(draw);
@@ -94,6 +98,8 @@ function portrait(online) {
 
 function message(text, error=false, hold=false) {
   clearTimeout(messageTimer);
+  const dialog=document.querySelector("dialog[open]");
+  (dialog||document.body).append($("notice"));
   $("notice").textContent = text;
   $("notice").classList.toggle("error",error);
   $("notice").hidden = !text;
@@ -114,7 +120,7 @@ async function api(action, fields={}) {
   if (result.error) throw Error(result.error);
   if (result.profile) {
     profile = result.profile;
-    for (const field of ["nodes","titles","sources","groups","scores"]) {
+    for (const field of ["nodes","titles","sources","groups","scores","rates"]) {
       if (!Array.isArray(profile[field])) profile[field]=[];
     }
   }
@@ -122,37 +128,53 @@ async function api(action, fields={}) {
 }
 function renderStatus() {
   const active = service.active;
-  const online = active && ["online","vk","proxy"].includes(service.phase);
+  const online = live();
   const states = {proxy:"Прокси подключён",online:"VPN подключён",vk:"Туннель VK запущен",starting:"Подключение…",
-    retry:"Переподключение…",auth:"VK отклонил вход"};
+    selecting:"Выбор сервера…",retry:"Переподключение…",auth:"VK отклонил вход"};
   document.body.classList.toggle("running", !!active);
   document.body.classList.toggle("connected", !!online);
+  document.body.classList.toggle("waiting", !!connectionTask || !!waiting());
   portrait(online);
   if (!active) manualStop=false;
-  $("state").textContent = active ? (states[service.phase] || "Служба запущена") :
+  const state=active ? (states[service.phase] || "Запуск службы…") :
     service.state === "failed" ? "Ошибка запуска" : "VPN отключён";
-  $("phase").textContent = online ? "Служба работает" : active ? "VPN активен" : "Обычная сеть";
-  const running = profile.loaded && !profile.dirty && (service.manual ? profile.mode : profile.boot);
-  $("subtitle").textContent = active ?
-    service.phase === "auth" ? "Отключите VPN и проверьте аккаунт и лимиты VK." :
-    (names[running] ? names[running]+" · " : "")+"Закрытие вкладки не прервёт работу VPN." :
-    "Выберите режим и нажмите «Подключить».";
-  if (!active && mode!=="vk" && $("capture").value==="proxy") {
-    $("subtitle").textContent="Запустится только прокси на 127.0.0.1:"+$("port").value+". Остальной трафик пойдёт напрямую.";
-  } else if (ruleMode==="normal" && $("fallback").value==="direct" && (!active || !rulesChanged)) {
-    $("subtitle").textContent="VPN только для выбранных адресов. Остальной трафик идёт напрямую.";
-  }
-  $("power").disabled = !service.state;
+  $("state").textContent = connectionTask || state;
+  let note="";
+  if (service.phase==="auth") note="Отключите VPN и проверьте аккаунт и лимиты VK.";
+  else if (active && (pending || profile.dirty)) note="Новые настройки и выбранный сервер применятся при следующем подключении.";
+  else if (service.phase==="proxy" || (!active && mode!=="vk" && $("capture").value==="proxy"))
+    note="Только локальный прокси · приложения без прокси выходят напрямую.";
+  else if (ruleMode==="normal" && $("fallback").value==="direct")
+    note="VPN только для выбранных адресов. Остальной трафик идёт напрямую.";
+  $("subtitle").textContent=note;
+  $("subtitle").hidden=!note;
+  $("power").disabled=$("face").disabled=!service.state || !!connectionTask;
   $("systemProxy").disabled = !service.desktop && service.phase!=="proxy";
   $("systemProxy").textContent = service.desktop ? "Вернуть прежний прокси" : "Включить системный прокси";
   $("access").textContent = service.access ? "Отозвать разрешение" : "Разрешить для моего пользователя";
-  $("current").textContent=mode==="vk" ? profile.peer || "Добавьте ссылку участника" :
-    profile.nodes?.[profile.selected] ? nodeName(profile.selected)+" · "+profile.nodes[profile.selected] :
-      (profile.loaded ? "Добавьте сервер или подписку" : "Профиль закрыт");
-  if (service.phase==="proxy") $("subtitle").textContent="Только локальный прокси · приложения без прокси выходят напрямую.";
+  const actual=active && Number.isInteger(service.node) && !profile.dirty;
+  const index=actual ? service.node : profile.selected;
+  const currentMode=active && profile.loaded && !profile.dirty ? (service.manual ? profile.mode : profile.boot) : mode;
+  let name=currentMode==="vk" ? profile.peer || "Добавьте ссылку участника" :
+    profile.nodes?.[index] ? nodeName(index) : profile.loaded ? "Добавьте сервер или подписку" : "Профиль закрыт";
+  if (active && profile.dirty) name="Изменения не применены";
+  if (active && service.phase==="selecting") name="Сравниваем задержку через серверы";
+  $("current").textContent = (names[currentMode] || "KiLink")+" · "+name+(actual && service.latency ? ` · HTTPS ${service.latency} мс` : "");
+  $("current").title=$("current").textContent;
+  const usable=$("nodes").querySelector(".selectNode.selected:enabled");
+  $("speed").disabled=!!active || !usable;
+  $("speed").title=active ? "Отключите VPN перед отдельным тестом сервера" :
+    usable ? "Скорость загрузки через выбранный сервер" : "Сначала выберите сервер в списке";
+  $("face").setAttribute("aria-label",active?"Отключить":"Подключить");
+  const previousRow=$("nodes").querySelector(".live");
+  const liveRow=actual && online ? $("nodes").querySelector(`[data-index="${service.node}"]`) : null;
+  if (previousRow!==liveRow) {
+    previousRow?.classList.remove("live");
+    liveRow?.classList.add("live");
+  }
   $("action").textContent = active ? "Отключить" : "Подключить";
-  $("save").disabled = !!active;
-  $("hint").textContent = active ? "Чтобы сохранить изменения, отключите VPN." :
+  $("save").disabled = !!active || !(pending || profile.dirty);
+  $("hint").textContent = active ? "Для сохранения изменений отключите VPN." :
     service.access ? "Доступ разрешён для этого пользователя." : "Без пароля — в разделе «Настройки».";
   if (!bootChanged) $("enabled").checked = !!service.enabled;
   $("boot").disabled = !$("enabled").checked;
@@ -177,12 +199,64 @@ function visibleNodes() {
     const title=nodeName(index);
     if (!`${title} ${item} ${source?.name||""}`.toLowerCase().includes(query)) return;
     const ms=profile.scores?.[index];
-    rows.push({index,title,item,ms,disabled:source?.enabled===false});
+    rows.push({index,title,item,ms,rate:profile.rates?.[index],disabled:source?.enabled===false});
   });
   if ($("order").value==="name") rows.sort((a,b)=>a.title.localeCompare(b.title,"ru",{numeric:true}));
   const score=row=>row.ms>0 ? row.ms : Infinity;
   if ($("order").value==="speed") rows.sort((a,b)=>score(a)-score(b));
+  if ($("order").value==="rate") rows.sort((a,b)=>(b.rate||0)-(a.rate||0));
   return rows;
+}
+function icon(name) {
+  const ns="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
+  svg.classList.add("icon");
+  svg.setAttribute("aria-hidden","true");
+  use.setAttribute("href","#i-"+name);
+  svg.append(use);
+  return svg;
+}
+function label(text,cls) {
+  const span=document.createElement("span");
+  span.className=cls;
+  span.textContent=text;
+  return span;
+}
+function serverRow({item,index,title,ms,rate,disabled}) {
+  const row=document.createElement("div");
+  row.className="node";
+  row.dataset.index=index;
+  const selected=index===profile.selected;
+  const node=button("",title+" · "+item,()=>edit("select",{index}));
+  node.disabled=disabled;
+  node.className="selectNode";
+  node.setAttribute("aria-pressed",selected);
+  const fields=item.split(" · "), address=fields.pop();
+  const source=profile.sources[profile.groups[index]];
+  const name=label("","nodeName"), caption=label("","truncate");
+  const bold=document.createElement("b"), detail=document.createElement("small");
+  bold.textContent=title;
+  detail.textContent=address+(source && !$("group").value ? " · "+source.name : "");
+  const titleLine=label("","titleLine");
+  titleLine.append(bold,label("В сети","liveLabel"));
+  caption.append(titleLine,detail);
+  name.append(caption);
+  const protocol=label(fields.shift(),"proto");
+  const transport=document.createElement("small");
+  transport.textContent=fields.join(" · ");
+  protocol.append(transport);
+  const delay=label(ms==null?"—":ms>0?`${ms} мс`:"Нет ответа","reading"+(ms>0?" delay":""));
+  const result=label(rate ? mbps(rate) : "—","reading"+(rate?" measured":""));
+  node.append(name,protocol,delay,result);
+  node.classList.toggle("selected",selected);
+  const remove=button("","Удалить сервер",()=>{
+    if (confirm(`Удалить «${title}»?`)) edit("remove",{index});
+  });
+  remove.setAttribute("aria-label","Удалить "+title);
+  remove.append(icon("trash"));
+  remove.className="remove";
+  row.append(node,remove);
+  return row;
 }
 function render() {
   if (profile.loaded && !chosen) mode=profile.mode;
@@ -197,43 +271,27 @@ function render() {
   $("xray").hidden=mode==="vk";
   $("vk").hidden=mode!=="vk";
   $("vkAccount").hidden=mode!=="vk";
-  $("explain").textContent=mode==="auto" ? "При сбое KiLink попробует следующий сервер из того же профиля." :
-    "Используется один сервер. При обрыве KiLink подключится к нему снова.";
+  $("vkGrid").hidden=mode!=="vk";
+  $("add").hidden=mode==="vk";
+  $("heading").textContent=mode==="vk" ? "VK Звонки" : "Серверы";
+  $("explain").textContent=mode==="auto" ? "Авто сравнит до 12 серверов выбранного профиля при старте и обрыве. Исправное соединение сохранится." :
+    "Прямой режим всегда подключается к выбранному серверу.";
   const rows=visibleNodes();
-  $("count").textContent = !profile.loaded ? "Профиль закрыт" : mode==="vk" ? "" :
-    `${rows.length} из ${profile.nodes.length}`;
+  $("count").textContent=profile.loaded && mode!=="vk" ? `${rows.length} из ${profile.nodes.length}` : "";
   $("measure").disabled=!rows.some(row=>!row.disabled && !row.item.startsWith("HYSTERIA"));
   const list=$("nodes");
-  list.replaceChildren();
+  const before=list.scrollTop;
+  list.replaceChildren(...rows.map(serverRow));
+  list.scrollTop=before;
   if (!rows.length) {
-    const empty=document.createElement("p");
-    empty.textContent=!profile.loaded ? "Откройте профиль или вставьте новую ссылку." :
+    const empty=label("","empty");
+    const text=!profile.loaded ? "Откройте сохранённый профиль или добавьте подписку." :
       profile.nodes.length ? "Нет совпадений. Проверьте поиск и активные подписки." : "Добавьте сервер или подписку.";
+    empty.append(icon("stack"),label(text,""));
+    if (!profile.loaded) empty.append(button("Открыть профиль","Загрузить сохранённые серверы",()=>$("load").click()));
+    else if (!profile.nodes.length) empty.append(button("Добавить подписку","Импорт",()=>$("add").click()));
     list.append(empty);
   }
-  rows.forEach(({item,index,title,ms,disabled})=>{
-    const row=document.createElement("div");
-    row.className="node";
-    const selected=index===profile.selected;
-    const node=button(`${selected?"✓  ":""}${title}`,title+" · "+item,()=>edit("select",{index}));
-    node.disabled=disabled;
-    node.setAttribute("aria-pressed",selected);
-    if (ms!==undefined && ms!==null) {
-      const delay=document.createElement("span");
-      delay.className="delay";
-      delay.textContent=ms>0 ? `${ms} мс` : "Нет ответа";
-      node.prepend(delay);
-    }
-    const details=document.createElement("small");
-    const source=profile.sources[profile.groups[index]];
-    details.textContent=item+(source && !$("group").value ? " · "+source.name : "")+` · №${index+1}`;
-    node.append(details);
-    node.classList.toggle("selected",selected);
-    row.append(node,button("×","Удалить сервер",()=>{
-      if (confirm(`Удалить «${title}»?`)) edit("remove",{index});
-    }));
-    list.append(row);
-  });
   $("participant").hidden=!profile.peer;
   $("peer").textContent=profile.peer || "";
   $("source").textContent=profile.calls ? "Данные звонков сохранены" : profile.linked ?
@@ -244,22 +302,45 @@ function render() {
   if (profile.client && !$("client").value) $("client").value=profile.client;
   renderStatus();
 }
+// Poll only the tiny status file while Xray/VK is warming up. Ignore stale replies across actions.
+function schedulePhase() {
+  clearTimeout(phaseTimer);
+  if (!waiting() || document.hidden || busy) return;
+  phaseTimer=setTimeout(async()=>{
+    const token=generation;
+    if (busy || document.hidden || !waiting()) return;
+    try {
+      const {session}=await api("phase");
+      if (token!==generation || !waiting() || !session) return;
+      service={...service,...session};
+      renderStatus();
+    } catch {nextStatus=0;}
+    if (token===generation) schedulePhase();
+  },service.phase==="retry"?600:160);
+}
 async function refresh(force=true) {
-  if (busy || polling) return;
+  if (busy || (polling && !force)) return;
   const full=force || performance.now()>=nextStatus;
   if (!full && !service.active) return;
+  const token=++generation;
   polling=true;
   try {
     const result=await api(full?"status":"traffic");
-    if (busy) return;
+    if (token!==generation || busy) return;
     traffic(result.traffic);
-    if (!full) return;
-    nextStatus=performance.now()+3800;
-    service=result.service;
+    if (full) {
+      nextStatus=performance.now()+(waiting()?900:3800);
+      service=result.service;
+    } else if (result.session) service={...service,...result.session};
+    connectionTask="";
     renderStatus();
+    schedulePhase();
   } catch(e) {
+    if (token!==generation) return;
     nextStatus=0;
-    $("power").disabled=true;
+    connectionTask="";
+    service={};
+    renderStatus();
     $("state").textContent="Нет связи с панелью";
     message(e.message,true,true);
   } finally {polling=false;}
@@ -267,8 +348,11 @@ async function refresh(force=true) {
 async function run(work, progress="Выполняем…") {
   if (busy) return;
   busy=true;
+  generation++;
+  clearTimeout(phaseTimer);
   document.body.classList.add("busy");
-  document.querySelector("main").inert=true;
+  const targets=document.querySelectorAll("main,header,dialog[open]");
+  targets.forEach(el=>el.inert=true);
   message(progress,false,true);
   try {
     const result=await work();
@@ -277,7 +361,7 @@ async function run(work, progress="Выполняем…") {
   finally {
     busy=false;
     document.body.classList.remove("busy");
-    document.querySelector("main").inert=false;
+    targets.forEach(el=>el.inert=false);
     render();
     await refresh();
   }
@@ -305,12 +389,13 @@ async function paste() {
     throw e;
   }
   if (!isVK) {
-    reportImport(result.message,false);
+    $("importBox").close();
+    reportImport("",false);
     $("responseFormat").value="auto";
     $("sourceName").value=$("search").value="";
     showGroups();
     if (profile.sources.length) $("group").value=String(profile.sources.length-1);
-    else reportImport("Работает старая панель. Сохраните изменения и заново откройте KiLink после обновления.",true);
+    else return {message:"Работает старая панель. Сохраните изменения и заново откройте KiLink после обновления."};
   }
   input.value="";
   if (isVK && !profile.calls && !profile.linked && (!profile.account || profile.expired)) {
@@ -323,24 +408,23 @@ function reportImport(text,error) {
   const el=$("importResult");
   el.hidden=!text;
   el.textContent=text;
-  el.style.color=error?"var(--orange)":"var(--mint)";
+  el.style.color=error?"var(--warning)":"var(--accent)";
 }
 $("xlink").oninput=()=>reportImport("");
 function save(start) {
   return run(async()=>{
     const first=!profile.loaded;
     await unlock();
-    if ($(mode==="vk"?"link":"xlink").value.trim()) await paste();
+    if (mode==="vk" && $("link").value.trim()) await paste();
     if (first && start && (!chosen || (mode!=="vk" && !networkChanged && profile.network?.capture==="proxy")))
       return {message:"Проверьте сохранённый режим и нажмите «Подключить»."};
     const result=await api(start?"start":"save",{mode,boot:$("boot").value,enabled:$("enabled").checked,
       network:networkChanged ? network() : profile.network, routing:rulesChanged ? routing() : profile.routing});
     pending=chosen=bootChanged=rulesChanged=networkChanged=false;
     reportImport("");
-    return result;
-  });
+    return start ? {} : result;
+  },start?"":"Сохраняем…");
 }
-$("profileModes").append(document.querySelector("#home .modes").cloneNode(true));
 document.querySelectorAll("[data-mode]").forEach(el=>{
   el.onclick=()=>{mode=el.dataset.mode;pending=chosen=true;render();};
 });
@@ -365,11 +449,17 @@ document.querySelectorAll("[data-rules]").forEach(el=>{
 });
 $("enabled").onchange=$("boot").onchange=()=>{bootChanged=pending=true;render();};
 $("save").onclick=()=>save(false);
-$("power").onclick=()=>service.active ? run(async()=>{
-  const result=await api("stop");
-  manualStop=true;
-  return result;
-}) : save(true);
+$("power").onclick=$("face").onclick=()=>{
+  if (busy) return;
+  if (!service.active && mode!=="vk" && profile.loaded && !profile.nodes.length) return $("add").click();
+  connectionTask=service.active ? "Отключение…" : "Подключение…";
+  renderStatus();
+  if (!service.active) return save(true);
+  run(async()=>{
+    await api("stop");
+    manualStop=true;
+  },"");
+};
 $("apply").onclick=$("import").onclick=()=>run(async()=>{await unlock();return paste();});
 $("forget").onclick=()=>edit("forget");
 $("logout").onclick=()=>edit("logout");
@@ -429,9 +519,24 @@ function showGroups() {
   sel.replaceChildren(new Option("Все профили",""));
   profile.sources?.forEach((item,index)=>sel.add(new Option(item.name+(item.enabled===false?" · выкл.":""),index)));
   if (current && profile.sources?.[Number(current)]) sel.value=current;
+  const groups=$("groups");
+  const scroll=groups.scrollTop;
+  const counts=new Map();
+  for (const id of profile.groups||[]) counts.set(id,(counts.get(id)||0)+1);
+  const total=(profile.groups||[]).filter(g=>profile.sources[g]?.enabled!==false).length;
+  groups.replaceChildren(...[...sel.options].map(opt=>{
+    const el=button("",opt.text,()=>chooseGroup(opt.value));
+    const count=document.createElement("small");
+    count.textContent=opt.value==="" ? total : counts.get(Number(opt.value))||0;
+    el.append(icon(opt.value===""?"stack":"folder"),label(opt.text,"truncate"),count);
+    el.setAttribute("aria-pressed",opt.value===sel.value);
+    return el;
+  }));
+  groups.scrollTop=scroll;
   const source=sel.value!=="" && profile.sources?.[Number(sel.value)];
   $("feed").hidden=!source;
   if (!source) return;
+  $("feedTitle").textContent=source.name;
   $("deleteSource").hidden=false;
   $("refreshSource").hidden=$("autoLabel").hidden=!source.refresh;
   $("useSource").checked=source.enabled!==false;
@@ -482,12 +587,36 @@ $("restoreSource").onclick=()=>{
   if (confirm("Вернуть предыдущую копию подписки и приостановить автообновление?"))
     edit("restoreSource",{group:$("group").value});
 };
-$("search").oninput=$("group").onchange=render;
+function chooseGroup(value) {
+  $("group").value=value;
+  $("nodes").scrollTop=0;
+  $("search").value="";
+  render();
+  if (value!=="" && profile.sources[value].enabled!==false && String(profile.groups[profile.selected])!==value) {
+    const index=profile.groups.indexOf(Number(value));
+    if (index>=0) edit("select",{index});
+  }
+}
+$("search").oninput=render;
+$("group").onchange=()=>chooseGroup($("group").value);
+$("speed").onclick=()=>{
+  testIndex=profile.selected;
+  $("testNode").textContent=nodeName(testIndex);
+  $("speedBox").showModal();
+};
+$("testSpeed").onclick=()=>{
+  $("speedBox").close();
+  run(async()=>{
+    const result=await api("speed",{index:testIndex});
+    return {message:`${nodeName(testIndex)} · ${mbps(result.rate)}`};
+  },"Измеряем скорость загрузки через выбранный сервер…");
+};
 $("refreshSource").onclick=()=>edit("refreshSource",{group:$("group").value});
 $("deleteSource").onclick=()=>{
   if (!confirm("Удалить этот профиль вместе с серверами?")) return;
   const group=$("group").value;
   $("group").value="";
+  $("feedBox").close();
   edit("deleteSource",{group});
 };
 $("file").onchange=async()=>{
@@ -508,7 +637,13 @@ function tab(id) {
   });
 }
 document.querySelectorAll("[data-tab]").forEach(el=>{el.onclick=()=>tab(el.dataset.tab);});
-$("manage").onclick=()=>tab("profiles");
+$("manage").onclick=()=>$("feedBox").showModal();
+$("add").onclick=()=>$("importBox").showModal();
+document.querySelectorAll("[data-close]").forEach(el=>{el.onclick=()=>el.closest("dialog").close();});
+document.querySelectorAll("dialog").forEach(el=>{
+  el.oncancel=e=>{if (busy) e.preventDefault();};
+  el.onclose=()=>{if (el.contains($("notice"))) message("");};
+});
 function theme(light) {
   document.documentElement.classList.toggle("light",light);
   $("theme").textContent=light?"☾":"☼";

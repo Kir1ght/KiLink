@@ -93,8 +93,11 @@ class ParticipantTests(unittest.TestCase):
 
 
 class PanelTests(unittest.TestCase):
-    def test_panel_excludes_secrets_and_requires_token_origin_host(self):
+    @patch("panel.profile", side_effect=AssertionError("real profile"))
+    @patch("panel.control_path", return_value="/nonexistent/kilink-test")
+    def test_panel_excludes_secrets_and_requires_token_origin_host(self, control, profile):
         with panel.LocalServer(0) as server:
+            server.panel.revision = "test"
             server.panel.config = {"mode": "vk", "vk": participant(LINK + "&token=vkfixture")}
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()

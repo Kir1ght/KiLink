@@ -18,6 +18,7 @@ import struct
 import subprocess
 import sys
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 if __name__ == "__main__":
@@ -338,9 +339,9 @@ def xray_config(node, port, password, routes=None, net=None):
     return config
 
 
-def verify(port, password, host, *, stats=False):
+def verify(port, password, host, *, stats=False, timeout=5, context=None):
     # TLS handshake over an authenticated loopback SOCKS connection to this core.
-    with socket.create_connection(("127.0.0.1", port), timeout=1 if stats else 5) as conn:
+    with socket.create_connection(("127.0.0.1", port), timeout=1 if stats else timeout) as conn:
         def exact(count):
             data = b""
             while len(data) < count:
@@ -371,13 +372,13 @@ def verify(port, password, host, *, stats=False):
                 raise ValueError from error
             usage = json.loads(body)["stats"]["inbound"]["desktop"]
             return int(usage["downlink"]), int(usage["uplink"])
-        with ssl.create_default_context().wrap_socket(conn, server_hostname=host) as tls:
+        with (context or ssl.create_default_context()).wrap_socket(conn, server_hostname=host) as tls:
             tls.sendall(f"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
             with tls.makefile("rb") as response:
                 require(response.readline(256).split()[1] in (b"200", b"204"))
 
 
-def report(state):
+def report(state, index=None, milliseconds=None):
     # Ephemeral non-secret status for the local panel, never server addresses.
     if os.geteuid() != 0:
         return
@@ -385,10 +386,10 @@ def report(state):
         fd = os.open(STATUS, os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_WRONLY, 0o644)
         with os.fdopen(fd, "w") as stream:
             os.fchmod(fd, 0o644)
-            stream.write(state)
+            stream.write(" ".join(str(v) for v in (state, index, milliseconds) if v is not None))
 
 
-def run_xray(node, fd, account, routes, net=None):
+def run_xray(node, fd, account, routes, net=None, index=None, milliseconds=None):
     password = secrets.token_hex(24)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -399,16 +400,17 @@ def run_xray(node, fd, account, routes, net=None):
         proc.stdin.write(json.dumps(xray_config(node, port, password, routes, net)).encode())
         proc.stdin.close()
         failures = 0
-        delay = 1
-        deadline = time.monotonic() + 1
+        delay = .12
+        warmup = time.monotonic() + 1
+        deadline = 0
         previous = (0, 0)
         while proc.poll() is None:
             try:
-                proc.wait(timeout=1 if proxy else delay)
+                proc.wait(timeout=min(1, delay) if proxy else delay)
                 break
             except subprocess.TimeoutExpired:
                 pass
-            if proxy:
+            if proxy and delay >= 1:
                 try:
                     usage = verify(port, password, "localhost", stats=True)
                     meter.add_proxy(usage, previous)
@@ -422,10 +424,15 @@ def run_xray(node, fd, account, routes, net=None):
                     verify(port, password, host)
                     if delay != 30:
                         print("Xray: туннель отвечает", flush=True)
-                        report("proxy" if proxy else "online")
+                        report("proxy" if proxy else "online", index, milliseconds)
                     failures = 0
                     delay = 30
                     break
+                except ConnectionRefusedError:
+                    if time.monotonic() < warmup:
+                        # The loopback listener may still be starting. Retry promptly.
+                        break
+                    continue
                 except (OSError, ValueError, IndexError):
                     continue
             else:
@@ -517,6 +524,93 @@ def run_vk(profile, fd, account, routes):
                 print("VK Звонки: интерфейс передан клиенту", flush=True)
 
 
+def candidates(config, failed):
+    """Stay within the selected subscription and give untried nodes a turn."""
+    first = config.get("selected", 0)
+    count = len(config["nodes"])
+    groups = config.get("groups", [-1] * count)
+    group = [i for i in range(count) if groups[i] == groups[first]]
+    pool = [i for i in group if i not in failed]
+    if not pool:
+        last = failed[-1]
+        failed.clear()
+        pool = [i for i in group if i != last] or group
+    preferred = first if first in pool else pool[0]
+    others = [i for i in pool if i != preferred]
+    if len(others) > 11:
+        others = secrets.SystemRandom().sample(others, 11)
+    return [preferred, *others]
+
+
+def comparison_config(nodes, ports, password):
+    # Each authenticated loopback listener has exactly one exit, with no direct route.
+    config = {"log": {"loglevel": "none"}, "inbounds": [], "outbounds": [], "routing": {"rules": []}}
+    for index, port in ports.items():
+        src, dst = f"in-{index}", f"out-{index}"
+        config["inbounds"].append({
+            "tag": src, "listen": "127.0.0.1", "port": port, "protocol": "socks",
+            "settings": {"auth": "password", "accounts": [{"user": "probe", "pass": password}]},
+        })
+        config["outbounds"].append({**{k: v for k, v in nodes[index].items() if k != "kiTitle"}, "tag": dst})
+        config["routing"]["rules"].append({"type": "field", "inboundTag": [src], "outboundTag": dst})
+    return config
+
+
+def fastest(nodes, pool, account):
+    if len(pool) == 1:
+        return pool[0], None
+    password = secrets.token_hex(24)
+    context = ssl.create_default_context()
+    with contextlib.ExitStack() as stack:
+        ports = {}
+        for index in pool:
+            sock = stack.enter_context(socket.socket())
+            sock.bind(("127.0.0.1", 0))
+            ports[index] = sock.getsockname()[1]
+        payload = json.dumps(comparison_config(nodes, ports, password)).encode()
+
+    def probe(port):
+        begin = time.monotonic()
+        try:
+            verify(port, password, "cp.cloudflare.com", timeout=2, context=context)
+        except (OSError, ValueError, IndexError):
+            return None
+        return max(1, round(1000 * (time.monotonic() - begin)))
+
+    with (
+        ThreadPoolExecutor(max_workers=len(pool)) as workers,
+        child([XRAY, "run", "-format", "json", "-c", "stdin:"], {}, account) as proc,
+    ):
+        proc.stdin.write(payload)
+        proc.stdin.close()
+        deadline = time.monotonic() + 1
+        while proc.poll() is None and time.monotonic() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", ports[pool[0]]), timeout=.1):
+                    break
+            except OSError:
+                time.sleep(.025)
+        else:
+            return pool[0], None
+        tasks = {workers.submit(probe, port): i for i, port in ports.items()}
+        pending = set(tasks)
+        deadline = time.monotonic() + 2.2
+        times = {}
+        while pending and (left := deadline - time.monotonic()) > 0:
+            done, pending = wait(pending, timeout=left, return_when=FIRST_COMPLETED)
+            for task in done:
+                ms = task.result()
+                if ms is not None:
+                    times[tasks[task]] = ms
+            if times:
+                # Let simultaneous replies finish, without waiting for slow or dead nodes.
+                deadline = min(deadline, time.monotonic() + .04)
+        if times:
+            winner = min(times, key=lambda i: (times[i], pool.index(i)))
+            return winner, times[winner]
+    return pool[0], None
+
+
 def serve(config):
     account = pwd.getpwnam("kilink")
     require(0 < account.pw_uid < 1000 and account.pw_gid != 0)
@@ -530,6 +624,7 @@ def serve(config):
     policy = routing.policy(config.get("routing", {}))
     routes = routing.vk_policy(policy) if mode == "vk" else routing.xray_rules(policy)
     backoff = 1
+    failed = []
     report("starting")
     net = config.get("network", {}) if mode != "vk" else {}
     proxy = net.get("capture") == "proxy"
@@ -543,27 +638,27 @@ def serve(config):
                 if mode == "vk":
                     run_vk(vk, fd, account, routes)
                 else:
-                    run_xray(config["nodes"][index], fd, account, routes, net)
+                    ms = None
+                    if mode == "auto":
+                        pool = candidates(config, failed)
+                        index = pool[0]
+                        if len(pool) > 1:
+                            report("selecting")
+                            with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+                                index, ms = fastest(config["nodes"], pool, account)
+                    report("starting", index, ms)
+                    run_xray(config["nodes"][index], fd, account, routes, net, index, ms)
             except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
                 pass
-            if mode == "auto":
-                index = next_index(config, index)
             report("retry")
             if time.monotonic() - started > 90:
                 backoff = 1
+                failed.clear()
+            if mode == "auto":
+                failed.append(index)
             print(f"{mode}: повторное подключение через {backoff} с", flush=True)
             time.sleep(backoff)
             backoff = min(60, 2 * backoff)
-
-
-def next_index(config, index):
-    count = len(config["nodes"])
-    groups = config.get("groups", [-1] * count)
-    for step in range(1, count + 1):
-        candidate = (index + step) % count
-        if groups[candidate] == groups[index]:
-            return candidate
-    return index
 
 
 def stop(*_):

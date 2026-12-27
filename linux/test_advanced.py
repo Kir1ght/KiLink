@@ -83,7 +83,7 @@ class FormatTests(unittest.TestCase):
             response.read.return_value = LINK.replace("edge", "fresh").encode()
             p.edit("refreshSource", {"group": 0})
             self.assertEqual(p.config["groups"], [1, 0])
-            self.assertEqual(kilink.next_index(p.config, 0), 0)
+            self.assertEqual(kilink.candidates(dict(p.config, selected=0), [0]), [0])
             p.edit("deleteSource", {"group": 0})
             self.assertEqual(p.config["groups"], [0])
             self.assertNotIn("private-source", json.dumps(p.config))

@@ -87,9 +87,14 @@ class StatsTests(unittest.TestCase):
             self.assertEqual(meter.completed(), [0, 0])
 
     def test_desktop_uses_sudo_askpass_without_a_terminal(self):
-        with patch.dict(os.environ, {"DISPLAY": ":1"}, clear=True), patch("profiles.subprocess.run") as run:
+        with (
+            patch.dict(os.environ, {"DISPLAY": ":1"}, clear=True),
+            patch("profiles.os.path.exists", return_value=False),
+            patch("profiles.control", side_effect=AssertionError("real control socket")),
+            patch("profiles.subprocess.run") as run,
+        ):
             run.return_value.returncode = 0
-            profiles.privileged(["/usr/bin/kilink", "--start"])
-            self.assertEqual(run.call_args.args[0][:3], ["/usr/bin/sudo", "-A", "--"])
+            profiles.privileged(["/test/kilink", "--dry-test"])
+            self.assertEqual(run.call_args.args[0], ["/usr/bin/sudo", "-A", "--", "/test/kilink", "--dry-test"])
             self.assertEqual(run.call_args.kwargs["env"]["SUDO_ASKPASS"], "/usr/lib/kilink/askpass")
             self.assertEqual(run.call_args.kwargs["input"], b"")

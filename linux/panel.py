@@ -26,6 +26,7 @@ if __name__ == "__main__":
 import desktop
 import meter
 import routing
+import speed
 from participant import Login, participant
 from profiles import (
     MODES,
@@ -49,18 +50,22 @@ ASSETS = {"/": ("index.html", "text/html"), "/panel.js": ("panel.js", "text/java
           "/panel.css": ("panel.css", "text/css"), "/kiri_expression.png": ("kiri_expression.png", "image/png")}
 
 
+def session():
+    try:
+        parts = Path("/run/kilink.status").read_text().split()
+        return {"phase": parts[0], "node": int(parts[1]) if len(parts) > 1 else None,
+                "latency": int(parts[2]) if len(parts) > 2 else None}
+    except (OSError, ValueError, IndexError):
+        return {"phase": "starting"}
+
+
 def status():
     info = service_status()
     state = info.get("ActiveState")
     if state not in ("active", "activating", "reloading", "deactivating", "failed", "inactive"):
         raise Notice("Служба недоступна. Проверьте установку KiLink.")
-    phase = ""
-    if state == "active":
-        try:
-            phase = Path("/run/kilink.status").read_text()
-        except OSError:
-            phase = "starting"
-    return {"active": state not in ("failed", "inactive"), "state": state, "phase": phase,
+    current = session() if state == "active" else {"phase": ""}
+    return {"active": state not in ("failed", "inactive"), "state": state, **current,
             "desktop": desktop.BACKUP.exists(), "access": os.path.exists(control_path()),
             "enabled": info.get("UnitFileState") == "enabled", "manual": Path("/run/kilink.manual").exists()}
 
@@ -105,6 +110,7 @@ class Panel:
         self.dirty = False
         self.login = None
         self.scores = {}
+        self.rates = {}
 
     def view(self):
         cfg = self.config
@@ -116,6 +122,7 @@ class Panel:
             "network": cfg.get("network", {}),
             "sources": [source_view(s) for s in cfg.get("sources", [])],
             "titles": [node.get("kiTitle", "") for node in cfg.get("nodes", [])],
+            "rates": [self.rates.get(node_key(n)) for n in cfg.get("nodes", [])],
             "scores": [self.scores.get(endpoint(n)) if n["protocol"] != "hysteria" else None
                        for n in cfg.get("nodes", [])],
             "groups": cfg.get("groups", []),
@@ -142,6 +149,7 @@ class Panel:
             del cfg["vk"]
         self.config, self.revision = cfg, reply["revision"]
         self.scores.clear()
+        self.rates.clear()
         self.login = None
         self.dirty = False
 
@@ -321,6 +329,17 @@ class Panel:
             self.login = None
         elif action == "measure":
             return self.measure(data["indices"])
+        elif action == "speed":
+            index = data["index"]
+            if type(index) is not int or not 0 <= index < len(nodes) or not enabled(self.config, index):
+                raise Notice("Выберите сервер активного профиля.")
+            if status()["active"]:
+                raise Notice("Сначала отключите KiLink, чтобы замер не прошёл через два сервера.")
+            key = node_key(nodes[index])
+            self.rates.pop(key, None)
+            rate = speed.benchmark(nodes[index])
+            self.rates[key] = rate
+            return {"rate": rate}
         elif action in ("import", "refreshSource", "deleteSource", "restoreSource", "configureSource"):
             return self.subscription(action, data)
         elif action in ("select", "remove"):
@@ -348,7 +367,9 @@ class Panel:
             service = status()
             return {"service": service, "traffic": meter.sample(service["active"])}
         if action == "traffic":
-            return {"traffic": meter.sample(True)}
+            return {"traffic": meter.sample(True), "session": session()}
+        if action == "phase":
+            return {"session": session()}
         if action == "view":
             if self.revision is None and os.path.exists(control_path()):
                 self.load()
@@ -463,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
             panel = self.server.panel
             with panel.lock:
                 result = panel.command(data)
-                if data["action"] not in ("status", "traffic"):
+                if data["action"] not in ("status", "traffic", "phase"):
                     result["profile"] = panel.view()
         except Notice as error:
             result = {"error": str(error)}
