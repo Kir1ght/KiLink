@@ -1,4 +1,5 @@
 """Loopback-only KiLink panel. Never serve a profile, credentials or arbitrary files."""
+import ipaddress
 import json
 import os
 import secrets
@@ -21,6 +22,7 @@ if __name__ == "__main__":
     # Installed alongside this script in a root-owned directory; Python runs with -I.
     sys.path.insert(0, str(ROOT))
 
+import desktop
 import meter
 import routing
 from participant import Login, participant
@@ -29,11 +31,13 @@ from profiles import (
     SYSTEMCTL,
     UNIT,
     Notice,
+    control_path,
     describe,
     import_nodes,
     privileged,
     profile,
     service_status,
+    unwrap,
 )
 
 CLIENT_ERRORS = (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError, OverflowError)
@@ -54,6 +58,7 @@ def status():
         except OSError:
             phase = "starting"
     return {"active": state not in ("failed", "inactive"), "state": state, "phase": phase,
+            "desktop": desktop.BACKUP.exists(), "access": os.path.exists(control_path()),
             "enabled": info.get("UnitFileState") == "enabled", "manual": Path("/run/kilink.manual").exists()}
 
 
@@ -72,6 +77,10 @@ class Panel:
         return {
             "loaded": self.revision is not None, "dirty": self.dirty,
             "routing": cfg.get("routing", {}),
+            "network": cfg.get("network", {}),
+            "sources": [{"name": source["name"], "refresh": bool(source.get("url"))}
+                        for source in cfg.get("sources", [])],
+            "groups": cfg.get("groups", []),
             "mode": cfg.get("mode", "auto"), "boot": cfg.get("boot_mode") or cfg.get("mode", "auto"),
             "nodes": [describe(node) for node in cfg.get("nodes", [])], "selected": cfg.get("selected", 0),
             "peer": vk.get("peer", ""), "calls": bool(vk.get("hashes")), "linked": bool(vk.get("token")),
@@ -87,6 +96,9 @@ class Panel:
         original = nodes[selected] if 0 <= selected < len(nodes) else None
         nodes = [node for node in nodes if '"vpn.example.org"' not in json.dumps(node)]
         cfg["nodes"] = nodes
+        cfg.setdefault("sources", [])
+        if len(cfg.get("groups", [])) != len(nodes):
+            cfg["groups"] = [-1] * len(nodes)
         cfg["selected"] = nodes.index(original) if original in nodes else 0
         if cfg.get("vk", {}).get("peer") == "192.0.2.1:9000":
             del cfg["vk"]
@@ -120,7 +132,19 @@ class Panel:
             routing.policy(settings)
         except routing.InvalidRules as error:
             raise Notice(str(error)) from None
-        cfg = dict(self.config, mode=mode, boot_mode=boot if enabled else None, routing=settings)
+        net = data.get("network", self.config.get("network", {}))
+        if net.get("dns"):
+            try:
+                addr = ipaddress.ip_address(net["dns"])
+                if not addr.is_global or addr.is_multicast or "%" in net["dns"]:
+                    raise ValueError
+            except ValueError:
+                raise Notice("Укажите публичный IP DNS-сервера или оставьте поле пустым.") from None
+        if not (1024 <= net.get("port", 10809) <= 65535 and 1280 <= net.get("mtu", 1280) <= 1500):
+            raise Notice("Проверьте порт (1024–65535) и MTU (1280–1500).")
+        cfg = dict(self.config, mode=mode, boot_mode=boot if enabled else None, routing=settings, network=net)
+        if len(json.dumps(cfg)) > 1024 * 1024:
+            raise Notice("Профиль больше 1 МиБ. Удалите часть узлов.")
         response = profile({"action": "save", "profile": cfg, "revision": self.revision})
         self.config = cfg
         self.revision = response["revision"]
@@ -133,6 +157,52 @@ class Panel:
         self.login = None
         self.config["vk_account"] = account
         self.dirty = True
+
+    def subscription(self, action, data):
+        cfg = self.config
+        nodes = list(cfg["nodes"])
+        groups = list(cfg.get("groups", [-1] * len(nodes)))
+        sources = list(cfg.get("sources", []))
+        previous = (nodes[cfg["selected"]], groups[cfg["selected"]]) if nodes else None
+        if action == "import":
+            raw = unwrap(data["text"])
+            name = data.get("name", "").strip()[:60] or f"Профиль {len(sources) + 1}"
+            url = raw if raw.startswith("https://") and len(raw.splitlines()) == 1 else ""
+            if len(url) > 8192 or len(sources) >= 128:
+                raise Notice("Слишком длинная ссылка или слишком много профилей.")
+            if url and any(src.get("url") == url for src in sources):
+                raise Notice("Подписка уже добавлена. Выберите профиль и нажмите «Обновить».")
+            group = len(sources)
+            sources.append({"name": name, "url": url})
+        else:
+            group = int(data["group"])
+            if not 0 <= group < len(sources):
+                raise Notice("Выберите профиль.")
+            raw = sources[group]["url"]
+            pairs = [(node, g) for node, g in zip(nodes, groups) if g != group]
+            nodes = [node for node, _ in pairs]
+            groups = [g for _, g in pairs]
+        if action == "deleteSource":
+            sources.pop(group)
+            groups = [g - (g > group) for g in groups]
+            if previous and previous[1] > group:
+                previous = (previous[0], previous[1] - 1)
+            elif previous and previous[1] == group:
+                previous = None
+            message = "Профиль удалён. Сохраните изменения."
+        else:
+            parsed, skipped = import_nodes(raw)
+            if len(parsed) + len(nodes) > 512:
+                raise Notice("Можно сохранить до 512 серверов. Удалите часть профилей.")
+            nodes.extend(parsed)
+            groups.extend([group] * len(parsed))
+            if action == "import" or not previous or (previous[1] == group and previous[0] not in parsed):
+                previous = (parsed[0], group)
+            message = f"Серверов: {len(parsed)}. Пропущено: {skipped}. Сохраните изменения."
+        selected = next((i for i, pair in enumerate(zip(nodes, groups)) if pair == previous), 0)
+        cfg.update(nodes=nodes, selected=selected, sources=sources, groups=groups)
+        self.dirty = True
+        return {"message": message}
 
     def edit(self, action, data):
         nodes = self.config["nodes"]
@@ -153,15 +223,8 @@ class Panel:
         elif action == "logout":
             self.config.pop("vk_account", None)
             self.login = None
-        elif action == "import":
-            parsed, skipped = import_nodes(data["text"])
-            new = [node for node in parsed if node not in nodes]
-            if len(new) + len(nodes) > 64:
-                raise Notice("Можно сохранить до 64 серверов.")
-            nodes.extend(new)
-            self.config["selected"] = nodes.index(parsed[0])
-            self.dirty = True
-            return {"message": f"Добавлено: {len(new)}. Пропущено: {skipped}. Сохраните изменения."}
+        elif action in ("import", "refreshSource", "deleteSource"):
+            return self.subscription(action, data)
         elif action in ("select", "remove"):
             index = int(data["index"])
             if not 0 <= index < len(nodes):
@@ -169,6 +232,8 @@ class Panel:
             if action == "remove":
                 previous = nodes[self.config["selected"]]
                 nodes.pop(index)
+                if self.config.get("groups"):
+                    self.config["groups"].pop(index)
                 index = nodes.index(previous) if previous in nodes else 0
             self.config["selected"] = index
         else:
@@ -184,9 +249,32 @@ class Panel:
         if action == "traffic":
             return {"traffic": meter.sample(True)}
         if action == "view":
+            if self.revision is None and os.path.exists(control_path()):
+                self.load()
             return {}
+        if action in ("grant", "revoke"):
+            privileged(["/usr/bin/kilink", "--" + action])
+            if action == "grant":
+                if self.revision is None:
+                    self.load()
+                return {"message": "Доступ разрешён для вашего пользователя Linux."}
+            return {"message": "Разрешение отозвано."}
+        if action == "systemProxy":
+            if desktop.BACKUP.exists():
+                desktop.update()
+                return {"message": "Прежние настройки прокси восстановлены."}
+            if status()["phase"] != "proxy":
+                raise Notice("Сначала подключитесь в режиме «Только прокси».")
+            net = profile({"action": "read"})["profile"].get("network", {})
+            try:
+                desktop.update(net.get("port", 10809))
+            except (ValueError, *SYSTEM_ERRORS):
+                raise Notice("Проверьте GSettings. KiLink не заменяет другой настроенный прокси.") from None
+            return {"message": "Включён системный SOCKS для приложений с поддержкой GSettings."}
         if action == "stop":
             privileged([SYSTEMCTL, "stop", UNIT])
+            if desktop.BACKUP.exists():
+                desktop.update()
             return {"message": "VPN отключён."}
         if action == "load":
             self.load()

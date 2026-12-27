@@ -2,7 +2,7 @@
 
 Клиент для VK-туннеля и Xray на Android и Arch Linux. Главный автор KiLink — [Kir1ght](https://github.com/Kir1ght).
 
-**[Скачать для Android](https://github.com/Kir1ght/KiLink/releases/tag/v2.4.9)** · **[Скачать для Arch Linux](https://github.com/Kir1ght/KiLink/releases/tag/arch-2.4.9-5)** · [Сборка и проверки](BUILD.md)
+**[Скачать для Android](https://github.com/Kir1ght/KiLink/releases/tag/v2.4.9)** · **[Скачать для Arch Linux](https://github.com/Kir1ght/KiLink/releases/tag/arch-2.4.9-6)** · [Сборка и проверки](BUILD.md)
 
 | Режим | Подключение |
 |---|---|
@@ -18,11 +18,11 @@
 
 **KiLink Share** — необязательное приложение для Android 10+. Проверяет маршрут VPN с отдельным UID. По желанию можно разрешить раздачу через SOCKS5 с авторизацией.
 
-**[Arch Linux и CachyOS 2.4.9-5](linux/README.md)** — x86_64. Откройте KiLink из меню приложений. В локальной панели доступны подписки Xray, ссылки участника `csqtt://`, правила для российских сервисов, свои домены и IP, график скорости и отдельный режим при загрузке Linux. VPN продолжает работать после закрытия браузера.
+**[Arch Linux и CachyOS 2.4.9-6](linux/README.md)** — x86_64. Откройте KiLink из меню приложений. Панель показывает скорость и расход на графике под кнопкой подключения. В профилях можно добавить подписки Clash, V2Ray, Xray, sing-box и ссылки участника `csqtt://`. В настройках доступны режим при загрузке Linux, управление без повторного ввода пароля, TUN, DNS и локальный SOCKS5. VPN продолжает работать после закрытия браузера.
 
 ![Локальная панель KiLink в браузере](linux/panel.png)
 
-[Пример графика и правил маршрутизации на тестовых данных](linux/traffic.png)
+[График приёма и отправки на тестовых данных](linux/traffic.png)
 
 ### Управление на Android
 

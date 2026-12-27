@@ -11,59 +11,74 @@
 <header>
   <div class="brand"><svg viewBox="0 0 42 42" aria-hidden="true"><rect width="42" height="42" rx="13"/>
     <path d="M12 11v20m17-20L18 22l10 9M12 23h6"/></svg>KiLink</div>
-  <span class="local">127.0.0.1 · Linux</span>
+  <nav aria-label="Разделы панели">
+    <button data-tab="home">Подключение</button>
+    <button data-tab="profiles">Профили</button>
+    <button data-tab="routes">Правила</button>
+    <button data-tab="settings">Настройки</button>
+  </nav>
+  <button id="theme" title="Сменить тему" aria-label="Сменить тему">☼</button>
   <button id="load">Открыть профиль</button>
 </header>
 <main>
-  <section class="hero">
-    <div class="overview">
+  <div id="home">
+    <section class="hero">
+      <div class="row readout">
+        <h2><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3v18h20M3 16l5-8 7 6 6-10"/></svg> Скорость сети</h2>
+        <div class="rates"><span class="down">↓ <b id="rateDown">0 Б/с</b></span><span class="up">↑ <b id="rateUp">0 Б/с</b></span></div>
+      </div>
+      <div class="overview">
       <svg class="plot" viewBox="0 0 600 72" preserveAspectRatio="none" role="img" aria-label="Скорость приёма и отправки за последнюю минуту">
         <defs>
           <linearGradient id="incoming" x1="0" x2="0" y1="0" y2="1">
-            <stop stop-color="#85ebcd" stop-opacity=".32"/><stop offset="1" stop-color="#85ebcd" stop-opacity=".06"/>
+            <stop stop-color="#5de1c1" stop-opacity=".32"/><stop offset="1" stop-color="#5de1c1" stop-opacity=".06"/>
           </linearGradient>
           <linearGradient id="outgoing" x1="0" x2="0" y1="0" y2="1">
-            <stop stop-color="#ffc58c" stop-opacity=".19"/><stop offset="1" stop-color="#ffc58c" stop-opacity=".03"/>
+            <stop stop-color="#ffb95a" stop-opacity=".19"/><stop offset="1" stop-color="#ffb95a" stop-opacity=".03"/>
           </linearGradient>
         </defs>
-        <polygon id="areaDown" fill="url(#incoming)"/><polygon id="areaUp" fill="url(#outgoing)"/>
-        <polyline id="lineDown" class="down"/><polyline id="lineUp" class="up"/>
+        <path id="areaDown" fill="url(#incoming)"/><path id="areaUp" fill="url(#outgoing)"/>
+        <path id="lineDown" class="down"/><path id="lineUp" class="up"/>
       </svg>
-      <div class="status">
-        <div class="eyebrow"><i></i><span id="phase">Состояние службы</span></div>
-        <h1 id="state">Проверка…</h1>
-        <p id="subtitle">Подключение работает независимо от вкладки.</p>
-      </div>
       <button id="power" disabled>
         <span id="portrait" aria-hidden="true"></span>
         <span id="action">Подключить</span>
       </button>
     </div>
-    <div class="meter" aria-label="Трафик интерфейса KiLink, включая прямые подключения">
-      <div><span class="down">↓ Получено</span><strong id="rateDown">0 Б/с</strong><small id="bytesDown">0 Б</small></div>
-      <div><span class="up">↑ Отправлено</span><strong id="rateUp">0 Б/с</strong><small id="bytesUp">0 Б</small></div>
-      <div><span>За сеанс</span><strong id="session">0 Б</strong><small>Всего <b id="total">0 Б</b></small></div>
-      <div><span>Пик за 60 с</span><strong id="scale">0 Б/с</strong><small>Приём или отправка</small></div>
-    </div>
-  </section>
-  <div class="grid">
-    <section class="card editor">
-      <div class="row"><h2>Подключение</h2><span id="dirty" hidden>Есть изменения</span></div>
+      <div class="row totals">
+        <span>Расход трафика: <span class="down">↓ <b id="bytesDown">0 Б</b></span> <span class="up">↑ <b id="bytesUp">0 Б</b></span></span>
+        <span>Всего: <b id="total">0 Б</b></span>
+      </div>
+    </section>
+    <section class="card connection">
+      <div class="row"><h1><i></i><span id="state">Проверка…</span></h1><span id="phase"></span></div>
       <div class="modes" role="group" aria-label="Режим подключения">
         <button data-mode="auto">Авто</button>
         <button data-mode="direct">Прямой</button>
         <button data-mode="vk">VK Звонки</button>
       </div>
-      <div id="xray">
-        <p id="explain"></p>
-        <div class="row"><h3>Серверы</h3><span id="count"></span></div>
-        <div id="nodes"></div>
-        <label for="xlink">Подписка или сервер</label>
-        <div class="entry">
-          <input type="password" id="xlink" placeholder="https://, vless:// или trojan://" autocomplete="off">
-          <button id="import">Импорт</button>
-        </div>
+      <div class="row"><div><strong id="current">Сервер не выбран</strong><p id="subtitle"></p></div>
+        <button id="manage">К профилям →</button></div>
+    </section>
+  </div>
+  <section id="profiles" class="card" hidden>
+    <div class="row"><h2>Профили подключения</h2><span id="count"></span></div>
+    <div id="profileModes"></div>
+    <div id="xray">
+      <p id="explain"></p>
+      <div class="row filter">
+        <select id="group" aria-label="Фильтр по профилю"></select>
+        <input id="search" type="search" placeholder="Поиск сервера" aria-label="Поиск сервера">
+        <button id="refreshSource" hidden>Обновить</button><button id="deleteSource" hidden>Удалить профиль</button>
       </div>
+      <div id="nodes"></div>
+      <h3>Добавить подписку или сервер</h3>
+      <p>Clash / Mihomo, V2Ray, Xray, sing-box, Happ и Hiddify. Импортируются поддерживаемые узлы, правила остаются вашими.</p>
+      <div class="entry"><input id="sourceName" placeholder="Название профиля" aria-label="Название профиля">
+        <label class="file">Выбрать файл<input id="file" type="file" accept=".txt,.json,.yaml,.yml,.conf"></label></div>
+      <textarea id="xlink" aria-label="Подписка или сервер" rows="3" placeholder="HTTPS-ссылка, YAML, JSON, Base64 или ссылки по одной в строке" autocomplete="off" spellcheck="false"></textarea>
+      <div class="row"><p>VLESS · VMess · Trojan · Shadowsocks · Hysteria 2</p><button id="import">Импорт</button></div>
+    </div>
       <div id="vk" hidden>
         <h3>Участник</h3>
         <p>Вставьте ссылку от владельца сервера. KiLink сам заполнит параметры звонка.</p>
@@ -84,6 +99,19 @@
           <button id="manual">Применить параметры</button>
         </details>
       </div>
+      <div id="vkAccount">
+        <div class="row"><h2>Аккаунт VK</h2><span class="vkicon">VK</span></div>
+        <p id="account">Для ссылок с данными звонков вход не требуется.</p>
+        <details id="auth">
+          <summary>Войти через VK ID</summary>
+          <p>Для входа нужен ID приложения VK ID с разрешённым адресом возврата:</p>
+          <code>http://127.0.0.1:24980/vk/callback</code>
+          <label>ID приложения<input id="client" inputmode="numeric" placeholder="ID приложения VK ID"></label>
+          <button id="login">Перейти на id.vk.ru</button>
+        </details>
+        <button id="logout" hidden>Выйти из аккаунта</button></div>
+  </section>
+  <section id="routes" class="card" hidden>
       <div class="routing">
         <div class="row"><h2>Правила трафика</h2><button id="openRules">Настроить</button></div>
         <p id="rulesHint">Российские сервисы напрямую, свои домены и IP.</p>
@@ -106,12 +134,28 @@
           <p class="warning" id="exposure" hidden>При прямом подключении сервис видит ваш обычный IP.</p>
         </div>
       </div>
-      <div class="bottom">
-        <p id="hint">Подтвердите доступ в отдельном окне, если потребуется.</p>
-        <button class="primary" id="save">Сохранить</button>
-      </div>
-    </section>
-    <aside>
+  </section>
+  <section id="settings" hidden>
+    <div class="grid">
+      <section class="card">
+        <h2>Сеть Xray</h2>
+        <label for="capture">Обработка трафика</label>
+        <select id="capture"><option value="tun">Прозрачный прокси · TUN</option><option value="proxy">Только локальный прокси</option></select>
+        <p id="netHint"></p>
+        <div id="proxyOptions" hidden>
+          <label>Порт SOCKS5 · 127.0.0.1<input id="port" type="number" min="1024" max="65535" value="10809"></label>
+          <p>Без пароля. Доступен всем пользователям этого компьютера. Остальные программы выходят напрямую.</p>
+        </div>
+        <details id="tunOptions"><summary>DNS и MTU</summary>
+          <label>DNS через сервер Xray<input id="dns" placeholder="По умолчанию" autocomplete="off"></label>
+          <p>Публичный IP для запросов на порт 53 внутри TUN. Системные службы и защищённый DNS не меняются.</p>
+          <label>MTU · 1280–1500<input id="mtu" type="number" min="1280" max="1500" value="1280"></label>
+        </details>
+        <h3>Системный прокси</h3>
+        <p>После запуска локального прокси можно направить через него приложения с поддержкой GSettings. При остановке вернутся прежние настройки.</p>
+        <button id="systemProxy" disabled>Включить системный прокси</button>
+      </section>
+      <aside>
       <section class="card">
         <div class="row">
           <h2>Автозапуск</h2>
@@ -123,20 +167,15 @@
           <option value="vk">VK Звонки</option></select>
       </section>
       <section class="card">
-        <div class="row"><h2>Аккаунт VK</h2><span class="vkicon">VK</span></div>
-        <p id="account">Для ссылок с данными звонков вход не требуется.</p>
-        <details id="auth">
-          <summary>Войти через VK ID</summary>
-          <p>Для входа нужен ID приложения VK ID с разрешённым адресом возврата:</p>
-          <code>http://127.0.0.1:24980/vk/callback</code>
-          <label>ID приложения<input id="client" inputmode="numeric" placeholder="ID приложения VK ID"></label>
-          <button id="login">Перейти на id.vk.ru</button>
-        </details>
-        <button id="logout" hidden>Выйти из аккаунта</button>
+        <h2>Доступ без пароля</h2>
+        <p>После разового подтверждения все программы вашей учётной записи Linux смогут читать и менять профиль KiLink, управлять подключением и автозапуском.</p>
+        <button id="access">Разрешить для моего пользователя</button>
       </section>
-    </aside>
-  </div>
-  <footer><span>KiLink 2.4.9-5</span><span>Закрытие вкладки не отключает VPN</span></footer>
+      </aside>
+    </div>
+  </section>
+  <div class="bottom"><p id="hint"></p><span id="dirty" hidden>Есть изменения</span><button class="primary" id="save">Сохранить</button></div>
+  <footer><span>KiLink 2.4.9-6 · Linux</span><span>Закрытие вкладки не прерывает соединение</span></footer>
 </main>
 <div id="notice" role="status" hidden></div>
 </body>

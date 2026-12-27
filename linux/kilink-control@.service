@@ -1,0 +1,17 @@
+[Unit]
+Description=KiLink local control for UID %i
+BindsTo=kilink-control@%i.socket
+After=kilink-control@%i.socket
+
+[Service]
+ExecStart=/usr/bin/kilink --control %i
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/kilink /run
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+LimitCORE=0

@@ -1,0 +1,11 @@
+[Unit]
+Description=KiLink local control for UID %i
+
+[Socket]
+ListenStream=/run/kilink-control-%i.sock
+SocketUser=%i
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

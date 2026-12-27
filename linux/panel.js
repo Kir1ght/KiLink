@@ -30,17 +30,21 @@ function traffic(now) {
   const peak=Math.max(...samples.map(p=>Math.max(p.down,p.up)));
   const x=p=>600-10*(now.time-p.time);
   for (const [direction,field] of [["Down","down"],["Up","up"]]) {
-    const points=peak ? samples.map(p=>
-      `${x(p)},${72-70*p[field]/Math.max(1,peak)}`).join(" ") : "";
-    $("line"+direction).setAttribute("points",points);
-    $("area"+direction).setAttribute("points",points ? `${x(samples[0])},72 ${points} 600,72` : "");
+    const y=p=>72-67*p[field]/Math.max(1,peak);
+    let path="";
+    if (peak) samples.forEach((p,i)=>{
+      if (!i) {path=`M${x(p)},${y(p)}`;return;}
+      const prev=samples[i-1], mid=(x(prev)+x(p))/2;
+      path+=` C${mid},${y(prev)} ${mid},${y(p)} ${x(p)},${y(p)}`;
+    });
+    $("line"+direction).setAttribute("d",path);
+    $("area"+direction).setAttribute("d",path ? `${path} L600,72 L${x(samples[0])},72 Z` : "");
   }
-  $("scale").textContent=bytes(peak)+"/с";
   $("rateDown").textContent=bytes(down)+"/с";
   $("rateUp").textContent=bytes(up)+"/с";
   $("bytesDown").textContent=bytes(now.down);
   $("bytesUp").textContent=bytes(now.up);
-  $("session").textContent=bytes(now.down+now.up);
+
   $("total").textContent=bytes(now.total);
 }
 function routing() {
@@ -110,8 +114,8 @@ async function api(action, fields={}) {
 }
 function renderStatus() {
   const active = service.active;
-  const online = active && ["online","vk"].includes(service.phase);
-  const states = {online:"VPN подключён",vk:"Туннель VK запущен",starting:"Подключение…",
+  const online = active && ["online","vk","proxy"].includes(service.phase);
+  const states = {proxy:"Прокси подключён",online:"VPN подключён",vk:"Туннель VK запущен",starting:"Подключение…",
     retry:"Переподключение…",auth:"VK отклонил вход"};
   document.body.classList.toggle("running", !!active);
   document.body.classList.toggle("connected", !!online);
@@ -125,11 +129,20 @@ function renderStatus() {
     service.phase === "auth" ? "Отключите VPN и проверьте аккаунт и лимиты VK." :
     (names[running] ? names[running]+" · " : "")+"Закрытие вкладки не прервёт работу VPN." :
     "Выберите режим и нажмите «Подключить».";
+  if (!active && mode!=="vk" && $("capture").value==="proxy") {
+    $("subtitle").textContent="Запустится только прокси на 127.0.0.1:"+$("port").value+". Остальной трафик пойдёт напрямую.";
+  }
   $("power").disabled = !service.state;
+  $("systemProxy").disabled = !service.desktop && service.phase!=="proxy";
+  $("systemProxy").textContent = service.desktop ? "Вернуть прежний прокси" : "Включить системный прокси";
+  $("access").textContent = service.access ? "Отозвать разрешение" : "Разрешить для моего пользователя";
+  $("current").textContent=mode==="vk" ? profile.peer || "Добавьте ссылку участника" :
+    profile.nodes?.[profile.selected] || (profile.loaded ? "Добавьте сервер или подписку" : "Профиль закрыт");
+  if (service.phase==="proxy") $("subtitle").textContent="Только локальный прокси · приложения без прокси выходят напрямую.";
   $("action").textContent = active ? "Отключить" : "Подключить";
   $("save").disabled = !!active;
   $("hint").textContent = active ? "Чтобы сохранить изменения, отключите VPN." :
-    "Подтвердите доступ в отдельном окне, если потребуется.";
+    service.access ? "Доступ разрешён для этого пользователя." : "Без пароля — в разделе «Настройки».";
   if (!bootChanged) $("enabled").checked = !!service.enabled;
   $("boot").disabled = !$("enabled").checked;
 }
@@ -147,12 +160,15 @@ function render() {
     pending || profile.dirty ? "Сбросить изменения" : "Обновить профиль";
   $("dirty").hidden = !(pending || profile.dirty);
   showRules();
+  showNetwork();
+  showGroups();
   document.querySelectorAll("[data-mode]").forEach(el=>el.setAttribute("aria-pressed",el.dataset.mode===mode));
   $("xray").hidden=mode==="vk";
   $("vk").hidden=mode!=="vk";
-  $("explain").textContent=mode==="auto" ? "Начнём с выбранного сервера. При сбое KiLink попробует следующий." :
+  $("vkAccount").hidden=mode!=="vk";
+  $("explain").textContent=mode==="auto" ? "При сбое KiLink попробует следующий сервер из того же профиля." :
     "Используется один сервер. При обрыве KiLink подключится к нему снова.";
-  $("count").textContent = profile.loaded ? `${profile.nodes.length} / 64` : "Профиль закрыт";
+  $("count").textContent = profile.loaded ? `${profile.nodes.length} / 512` : "Профиль закрыт";
   const list=$("nodes");
   list.replaceChildren();
   if (!profile.nodes?.length) {
@@ -161,6 +177,8 @@ function render() {
     list.append(empty);
   }
   profile.nodes?.forEach((item,index)=>{
+    if ($("group").value!=="" && String(profile.groups[index])!==$("group").value) return;
+    if (!item.toLowerCase().includes($("search").value.trim().toLowerCase())) return;
     const row=document.createElement("div");
     row.className="node";
     const selected=index===profile.selected;
@@ -199,7 +217,7 @@ async function refresh(force=true) {
     message(e.message,true,true);
   } finally {polling=false;}
 }
-async function run(work, progress="Если откроется окно KiLink, подтвердите доступ через sudo.") {
+async function run(work, progress="Выполняем…") {
   if (busy) return;
   busy=true;
   document.body.classList.add("busy");
@@ -232,7 +250,12 @@ async function paste() {
   const isVK=mode==="vk";
   const input=$(isVK?"link":"xlink");
   if (!input.value.trim()) throw Error("Сначала вставьте ссылку.");
-  const result=await api(isVK?"participant":"import",{text:input.value.trim()});
+  const result=await api(isVK?"participant":"import",{text:input.value.trim(), name:$("sourceName").value});
+  if (!isVK) {
+    $("sourceName").value=$("search").value="";
+    showGroups();
+    $("group").value=String(profile.sources.length-1);
+  }
   input.value="";
   if (isVK && !profile.calls && !profile.linked && (!profile.account || profile.expired)) {
     $("auth").open=true;
@@ -245,19 +268,21 @@ function save(start) {
     const first=!profile.loaded;
     await unlock();
     if ($(mode==="vk"?"link":"xlink").value.trim()) await paste();
-    else if (first && start && !chosen) return {message:"Проверьте сохранённый режим и нажмите «Подключить»."};
+    if (first && start && (!chosen || (mode!=="vk" && !networkChanged && profile.network?.capture==="proxy")))
+      return {message:"Проверьте сохранённый режим и нажмите «Подключить»."};
     const result=await api(start?"start":"save",{mode,boot:$("boot").value,enabled:$("enabled").checked,
-      routing:rulesChanged ? routing() : profile.routing});
-    pending=chosen=bootChanged=rulesChanged=false;
+      network:networkChanged ? network() : profile.network, routing:rulesChanged ? routing() : profile.routing});
+    pending=chosen=bootChanged=rulesChanged=networkChanged=false;
     return result;
   });
 }
+$("profileModes").append(document.querySelector("#home .modes").cloneNode(true));
 document.querySelectorAll("[data-mode]").forEach(el=>{
   el.onclick=()=>{mode=el.dataset.mode;pending=chosen=true;render();};
 });
 $("load").onclick=()=>run(async()=>{
   const result=await api("load");
-  pending=chosen=bootChanged=rulesChanged=false;
+  pending=chosen=bootChanged=rulesChanged=networkChanged=false;
   for (const id of ["link","xlink","address","password","hashes"]) $(id).value="";
   return result;
 });
@@ -307,6 +332,76 @@ window.addEventListener("focus",async()=>{
   if (busy || !profile.loaded) return;
   try {await api("view");render();} catch(e) {message(e.message,true);}
 });
+let networkChanged=false;
+function network() {
+  return {capture:$("capture").value, port:Number($("port").value), dns:$("dns").value.trim(), mtu:Number($("mtu").value)};
+}
+function showNetwork() {
+  if (!networkChanged) {
+    const net=profile.network||{};
+    $("capture").value=net.capture||"tun";
+    $("dns").value=net.dns||"";
+    $("mtu").value=net.mtu||1280;
+    $("port").value=net.port||10809;
+  }
+  const proxy=$("capture").value==="proxy";
+  $("tunOptions").hidden=proxy;
+  $("proxyOptions").hidden=!proxy;
+  $("netHint").textContent=proxy ? "Укажите адрес прокси в приложениях. Туннель и блокировка при сбое выключены. VK всегда использует TUN." :
+    "Рекомендуется. Трафик пользователя проходит через TUN с учётом правил. VK всегда использует TUN.";
+}
+for (const id of ["capture","port","dns","mtu"]) $(id).oninput=()=>{
+  networkChanged=pending=true;
+  showNetwork();
+  renderStatus();
+  $("dirty").hidden=false;
+  $("load").textContent="Сбросить изменения";
+};
+function showGroups() {
+  const sel=$("group"), current=sel.value;
+  sel.replaceChildren(new Option("Все профили",""));
+  profile.sources?.forEach((item,index)=>sel.add(new Option(item.name,index)));
+  if (current && profile.sources?.[Number(current)]) sel.value=current;
+  $("deleteSource").hidden=sel.value==="";
+  $("refreshSource").hidden=sel.value==="" || !profile.sources[Number(sel.value)].refresh;
+}
+$("search").oninput=$("group").onchange=render;
+$("refreshSource").onclick=()=>edit("refreshSource",{group:$("group").value});
+$("deleteSource").onclick=()=>{
+  if (!confirm("Удалить этот профиль вместе с серверами?")) return;
+  const group=$("group").value;
+  $("group").value="";
+  edit("deleteSource",{group});
+};
+$("file").onchange=async()=>{
+  const file=$("file").files[0];
+  if (!file) return;
+  $("file").value="";
+  if (file.size>1048576) return message("Файл больше 1 МиБ.",true);
+  $("xlink").value=await file.text();
+  if (!$("sourceName").value) $("sourceName").value=file.name.replace(/\.[^.]*$/,"");
+};
+$("access").onclick=()=>run(()=>api(service.access?"revoke":"grant"),"Подтвердите изменение доступа в системном окне.");
+$("systemProxy").onclick=()=>run(()=>api("systemProxy"));
+function tab(id) {
+  document.querySelectorAll("[data-tab]").forEach(el=>{
+    $(el.dataset.tab).hidden=el.dataset.tab!==id;
+    el.setAttribute("aria-pressed",el.dataset.tab===id);
+  });
+}
+document.querySelectorAll("[data-tab]").forEach(el=>{el.onclick=()=>tab(el.dataset.tab);});
+$("manage").onclick=()=>tab("profiles");
+function theme(light) {
+  document.documentElement.classList.toggle("light",light);
+  $("theme").textContent=light?"☾":"☼";
+}
+theme(localStorage.getItem("appearance")==="light");
+$("theme").onclick=()=>{
+  const light=!document.documentElement.classList.contains("light");
+  theme(light);
+  localStorage.setItem("appearance",light?"light":"dark");
+};
+tab("home");
 render();
 run(()=>api("view"),"Открываем панель…");
 setInterval(()=>{if (!document.hidden) refresh(false);},1000);

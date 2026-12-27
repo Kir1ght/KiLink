@@ -1,11 +1,13 @@
 """Import Xray subscriptions and communicate with the system service."""
-import base64
-import binascii
 import json
 import os
+import socket
+import struct
 import subprocess
 from http.client import HTTPSConnection
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import unquote, urlsplit
+
+from formats import entries, parse_node
 
 UNIT = "kilink.service"
 SYSTEMCTL = "/usr/bin/systemctl"
@@ -17,67 +19,24 @@ class Notice(Exception):
     """Only these messages are safe to display. Never echo URLs or credentials."""
 
 
-def decode(value):
-    return base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True).decode()
-
-
-def parse_node(link):
-    url = urlsplit(link)
-    if (url.scheme not in ("vless", "trojan") or not url.hostname or not url.port
-            or not url.username or url.password is not None):
-        raise ValueError
-    fields = parse_qs(url.query, max_num_fields=80)
-
-    def field(name, default=""):
-        return fields.get(name, [default])[0]
-
-    security = field("security", "tls" if url.scheme == "trojan" else "none")
-    network = field("type", "tcp")
-    if security not in ("tls", "reality", "none") or network not in ("tcp", "raw", "ws", "grpc", "xhttp"):
-        raise ValueError
-    if url.scheme == "trojan" and security == "none":
-        raise ValueError
-    if field("headerType", "none") != "none" or field("encryption", "none") != "none":
-        raise ValueError
-    stream = {"network": network, "security": security}
-    if security != "none":
-        tls = {"serverName": field("sni") or url.hostname}
-        if field("fp"):
-            tls["fingerprint"] = field("fp")
-        if security == "reality":
-            if not field("pbk"):
-                raise ValueError
-            tls.update(publicKey=field("pbk"), shortId=field("sid"), spiderX=field("spx"))
-            tls.setdefault("fingerprint", "chrome")
-        elif field("alpn"):
-            tls["alpn"] = field("alpn").split(",")
-        stream[security + "Settings"] = tls
-    if network == "ws":
-        stream["wsSettings"] = {"path": field("path", "/"), "host": field("host")}
-    elif network == "grpc":
-        stream["grpcSettings"] = {"serviceName": field("serviceName"), "multiMode": field("mode") == "multi"}
-    elif network == "xhttp":
-        stream["xhttpSettings"] = {"path": field("path", "/"), "host": field("host"), "mode": field("mode", "auto")}
-    server = {"address": url.hostname, "port": url.port}
-    if url.scheme == "vless":
-        user = {"id": unquote(url.username), "encryption": "none"}
-        if field("flow"):
-            user["flow"] = field("flow")
-        server["users"] = [user]
-        settings = {"vnext": [server]}
-    else:
-        server["password"] = unquote(url.username)
-        settings = {"servers": [server]}
-    return {"protocol": url.scheme, "settings": settings, "streamSettings": stream}
+def unwrap(text):
+    text = text.strip()
+    for scheme in ("happ://add/", "hiddify://import/", "v2rayng://install-config?url=", "clash://install-config?url=", "clash-meta://install-config?url="):
+        if text.lower().startswith(scheme):
+            inner = text[len(scheme):]
+            return inner if inner.startswith("https://") else unquote(inner.split("&")[0])
+    return text
 
 
 def import_nodes(text):
-    text = text.strip()
-    if text.startswith("https://"):
+    text = unwrap(text)
+    if len(text.encode()) > LIMIT:
+        raise Notice("Размер подписки превышает 1 МиБ.")
+    if text.startswith("https://") and len(text.splitlines()) == 1:
         url = urlsplit(text)
-        if url.username is not None or not url.hostname or url.port not in (None, 443):
-            raise Notice("Нужна прямая HTTPS-ссылка на подписку, порт 443.")
-        connection = HTTPSConnection(url.hostname, timeout=12)
+        if url.username is not None or not url.hostname or url.port == 0:
+            raise Notice("Нужна прямая HTTPS-ссылка на подписку.")
+        connection = HTTPSConnection(url.hostname, url.port or 443, timeout=12)
         try:
             path = (url.path or "/") + ("?" + url.query if url.query else "")
             connection.request("GET", path, headers={"User-Agent": "KiLink/2.4.9"})
@@ -90,27 +49,24 @@ def import_nodes(text):
             text = raw.decode("utf-8-sig").strip()
         finally:
             connection.close()
-    if "://" not in text:
-        try:
-            text = decode("".join(text.split()))
-        except (binascii.Error, ValueError):
-            raise Notice("Вставьте ссылку VLESS, Trojan или HTTPS-подписку.") from None
+    try:
+        items = entries(text)
+    except (ValueError, RecursionError):
+        raise Notice("Не удалось прочитать подписку. Проверьте формат JSON, YAML или Base64.") from None
     nodes = []
     skipped = 0
-    for line in text.splitlines():
-        if not line.strip():
-            continue
+    for line in items:
         try:
-            node = parse_node(line.strip())
-        except (ValueError, UnicodeError):
+            node = parse_node(line)
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError):
             skipped += 1
             continue
         if node not in nodes:
             nodes.append(node)
-        if len(nodes) > 64:
-            raise Notice("Слишком много серверов. Максимум — 64.")
+        if len(nodes) > 512:
+            raise Notice("Слишком много серверов. Максимум — 512.")
     if not nodes:
-        raise Notice("Подходящих серверов нет. Поддерживаются ссылки VLESS и Trojan.")
+        raise Notice("Подходящих серверов нет. Проверьте протокол и параметры подключения.")
     return nodes, skipped
 
 
@@ -120,7 +76,37 @@ def describe(node):
     return f"{node['protocol'].upper()}  ·  {servers[0].get('address', 'Сервер')}"
 
 
+def control_path():
+    return f"/run/kilink-control-{os.getuid()}.sock"
+
+
+def control(command, request):
+    # A user-authorized systemd socket accepts only fixed KiLink operations.
+    if command == ["/usr/bin/kilink", "--profile"]:
+        data = request
+    elif command == ["/usr/bin/kilink", "--start"]:
+        data = {"action": "start"}
+    elif len(command) == 3 and command[0] == SYSTEMCTL and command[2] == UNIT:
+        data = {"action": command[1]}
+    else:
+        raise Notice("Недоступная команда.")
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(45)
+        conn.connect(control_path())
+        if struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1] != 0:
+            raise Notice("Служба управления не принадлежит root.")
+        conn.sendall(json.dumps(data).encode())
+        conn.shutdown(socket.SHUT_WR)
+        with conn.makefile("rb") as stream:
+            result = json.loads(stream.read(2**21))
+    if "error" in result:
+        raise Notice(result["error"])
+    return result
+
+
 def privileged(command, request=None):
+    if command[-1] not in ("--grant", "--revoke") and os.path.exists(control_path()):
+        return control(command, request)
     gui = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
     env = os.environ.copy()
     if gui:

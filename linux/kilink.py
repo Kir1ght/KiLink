@@ -66,6 +66,7 @@ def require(condition):
 
 def check_config(config):
     routing.policy(config.get("routing", {}))
+    check_network(config.get("network", {}))
     require(type(config["uid"]) is int and 1000 <= config["uid"] < 65534)
     mode = config["mode"]
     require(mode in ("auto", "direct", "vk"))
@@ -92,7 +93,12 @@ def check_config(config):
         require(type(vk.get("workers", 4)) is int and 1 <= vk.get("workers", 4) <= 32)
     else:
         nodes = config["nodes"]
-        require(isinstance(nodes, list) and 1 <= len(nodes) <= 64)
+        require(isinstance(nodes, list) and 1 <= len(nodes) <= 512)
+        if "groups" in config:
+            groups, sources = config["groups"], config.get("sources", [])
+            require(isinstance(groups, list) and len(groups) == len(nodes))
+            require(isinstance(sources, list) and len(sources) <= 128)
+            require(all(type(g) is int and -1 <= g < len(sources) for g in groups))
         for node in nodes:
             require(node["protocol"] in ("vless", "vmess", "trojan", "shadowsocks", "hysteria"))
             require(isinstance(node["settings"], dict))
@@ -155,9 +161,10 @@ def init_config():
     print(f"Укажите параметры сервера: sudoedit {CONFIG}\nПроверка: sudo kilink --check")
 
 
-def profile_request(request):
+def profile_request(request, uid=None):
     """Local GUI pipe. Never put profiles on the command line or in the journal."""
-    uid = caller_uid()
+    if uid is None:
+        uid = caller_uid()
     name = os.path.basename(CONFIG)
     with profile_dir() as parent:
         try:
@@ -267,16 +274,44 @@ def child(command, env, account, fds=(), output=subprocess.DEVNULL):
             process.stdout.close()
 
 
-def xray_config(node, port, password, routes=None):
+def check_network(net):
+    require(isinstance(net, dict) and not net.keys() - {"capture", "port", "dns", "mtu"})
+    require(net.get("capture", "tun") in ("tun", "proxy"))
+    for key, default, low, high in (("mtu", 1280, 1280, 1500), ("port", 10809, 1024, 65535)):
+        value = net.get(key, default)
+        require(type(value) is int and low <= value <= high)
+    if net.get("dns"):
+        address = ipaddress.ip_address(net["dns"])
+        require(isinstance(net["dns"], str) and address.is_global and not address.is_multicast and "%" not in net["dns"])
+
+
+def xray_config(node, port, password, routes=None, net=None):
+    net = net or {}
+    check_network(net)
+    proxy = net.get("capture") == "proxy"
+    routes = list(routes or [])
     config = {
         "log": {"loglevel": "none"},
         "inbounds": [
-            {"protocol": "tun", "settings": {"name": DEVICE, "mtu": 1280}},
+            {"protocol": "tun", "settings": {"name": DEVICE, "mtu": net.get("mtu", 1280)}},
             {"protocol": "socks", "listen": "127.0.0.1", "port": port,
              "settings": {"auth": "password", "accounts": [{"user": "probe", "pass": password}]}},
         ],
         "outbounds": [dict(node, tag="proxy")],
     }
+    if proxy:
+        config["inbounds"][0] = {"protocol": "socks", "listen": "127.0.0.1",
+                                 "port": net.get("port", 10809), "settings": {"auth": "noauth"}}
+        config["inbounds"][1]["tag"] = "health"
+        config.update(stats={}, metrics={"tag": "metrics"},
+                      policy={"system": {"statsInboundUplink": True, "statsInboundDownlink": True}})
+        routes.insert(0, {"type": "field", "inboundTag": ["health"], "port": "8080", "outboundTag": "metrics"})
+    elif net.get("dns"):
+        host = net["dns"]
+        target = f"[{host}]:53" if ":" in host else f"{host}:53"
+        config["outbounds"].append({"tag": "resolver", "protocol": "freedom",
+                                    "settings": {"redirect": target}, "streamSettings": {"sockopt": {"dialerProxy": "proxy"}}})
+        routes.insert(0, {"type": "field", "inboundTag": ["desktop"], "port": "53", "outboundTag": "resolver"})
     if routes:
         tun = config["inbounds"][0]
         tun["tag"] = "desktop"
@@ -289,9 +324,9 @@ def xray_config(node, port, password, routes=None):
     return config
 
 
-def verify(port, password, host):
+def verify(port, password, host, *, stats=False):
     # TLS handshake over an authenticated loopback SOCKS connection to this core.
-    with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+    with socket.create_connection(("127.0.0.1", port), timeout=1 if stats else 5) as conn:
         def exact(count):
             data = b""
             while len(data) < count:
@@ -304,12 +339,24 @@ def verify(port, password, host):
         require(exact(2) == b"\x05\x02")
         conn.sendall(b"\x01\x05probe" + bytes([len(password)]) + password.encode())
         require(exact(2) == b"\x01\x00")
-        conn.sendall(b"\x05\x01\x00\x03" + bytes([len(host)]) + host.encode() + b"\x01\xbb")
+        conn.sendall(b"\x05\x01\x00\x03" + bytes([len(host)]) + host.encode() + struct.pack("!H", 8080 if stats else 443))
         require(exact(3) == b"\x05\x00\x00")
         kind = exact(1)[0]
         size = exact(1)[0] if kind == 3 else {1: 4, 4: 16}.get(kind)
         require(size)
         exact(size + 2)
+        if stats:
+            from http.client import HTTPException, HTTPResponse
+            conn.sendall(b"GET /debug/vars HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            try:
+                with HTTPResponse(conn) as response:
+                    response.begin()
+                    require(response.status == 200)
+                    body = response.read(262144)
+            except HTTPException as error:
+                raise ValueError from error
+            usage = json.loads(body)["stats"]["inbound"]["desktop"]
+            return int(usage["downlink"]), int(usage["uplink"])
         with ssl.create_default_context().wrap_socket(conn, server_hostname=host) as tls:
             tls.sendall(f"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
             with tls.makefile("rb") as response:
@@ -327,29 +374,41 @@ def report(state):
             stream.write(state)
 
 
-def run_xray(node, fd, account, routes):
+def run_xray(node, fd, account, routes, net=None):
     password = secrets.token_hex(24)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+    proxy = fd is None
     with child([XRAY, "run", "-format", "json", "-c", "stdin:"],
-               {"XRAY_TUN_FD": str(fd)}, account, (fd,)) as proc:
-        proc.stdin.write(json.dumps(xray_config(node, port, password, routes)).encode())
+               {} if proxy else {"XRAY_TUN_FD": str(fd)}, account, () if proxy else (fd,)) as proc:
+        proc.stdin.write(json.dumps(xray_config(node, port, password, routes, net)).encode())
         proc.stdin.close()
         failures = 0
         delay = 1
+        deadline = time.monotonic() + 1
+        previous = (0, 0)
         while proc.poll() is None:
             try:
-                proc.wait(timeout=delay)
+                proc.wait(timeout=1 if proxy else delay)
                 break
             except subprocess.TimeoutExpired:
                 pass
+            if proxy:
+                try:
+                    usage = verify(port, password, "localhost", stats=True)
+                    meter.add_proxy(usage, previous)
+                    previous = usage
+                except (OSError, ValueError, KeyError, TypeError, IndexError):
+                    pass
+                if time.monotonic() < deadline:
+                    continue
             for host in ("cp.cloudflare.com", "www.gstatic.com"):
                 try:
                     verify(port, password, host)
                     if delay != 30:
                         print("Xray: туннель отвечает", flush=True)
-                        report("online")
+                        report("proxy" if proxy else "online")
                     failures = 0
                     delay = 30
                     break
@@ -360,6 +419,7 @@ def run_xray(node, fd, account, routes):
                 delay = 3
                 if failures >= 2:
                     break
+            deadline = time.monotonic() + delay
 
 
 def vk_address(line):
@@ -457,18 +517,23 @@ def serve(config):
     routes = routing.vk_policy(policy) if mode == "vk" else routing.xray_rules(policy)
     backoff = 1
     report("starting")
-    with tunnel(config["uid"], mode == "vk") as fd, meter.account():
+    net = config.get("network", {}) if mode != "vk" else {}
+    proxy = net.get("capture") == "proxy"
+    interface = contextlib.nullcontext() if proxy else tunnel(config["uid"], mode == "vk")
+    with interface as fd, meter.account(proxy):
+        if not proxy and net.get("mtu", 1280) != 1280:
+            ip("link", "set", DEVICE, "mtu", str(net["mtu"]))
         while True:
             started = time.monotonic()
             try:
                 if mode == "vk":
                     run_vk(vk, fd, account, routes)
                 else:
-                    run_xray(config["nodes"][index], fd, account, routes)
+                    run_xray(config["nodes"][index], fd, account, routes, net)
             except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
                 pass
             if mode == "auto":
-                index = (index + 1) % len(config["nodes"])
+                index = next_index(config, index)
             report("retry")
             if time.monotonic() - started > 90:
                 backoff = 1
@@ -477,10 +542,68 @@ def serve(config):
             backoff = min(60, 2 * backoff)
 
 
+def next_index(config, index):
+    count = len(config["nodes"])
+    groups = config.get("groups", [-1] * count)
+    for step in range(1, count + 1):
+        candidate = (index + step) % count
+        if groups[candidate] == groups[index]:
+            return candidate
+    return index
+
+
 def stop(*_):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     raise SystemExit(0)
+
+
+def mark_manual():
+    fd = os.open(MANUAL, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    os.close(fd)
+
+
+def control_request(uid, request):
+    action = request["action"]
+    if action in ("read", "save"):
+        return profile_request(request, uid)
+    require(action in ("start", "stop", "enable", "disable"))
+    require(read_config(CONFIG)["uid"] == uid)
+    if action == "start":
+        load_settings(["--start"])
+        mark_manual()
+    subprocess.run(["/usr/bin/systemctl", action, "kilink.service"], check=True,
+                   timeout=35, capture_output=True)
+    return {}
+
+
+def controller(uid):
+    require(1000 <= uid < 65534 and os.environ.get("LISTEN_PID") == str(os.getpid()))
+    with socket.socket(fileno=3) as listener:
+        listener.settimeout(20)
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                return
+            with conn:
+                conn.settimeout(4)
+                try:
+                    peer = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+                    require(peer == uid)
+                    with conn.makefile("rb") as stream:
+                        raw = stream.read(2**21 + 1)
+                    require(len(raw) <= 2**21)
+                    response = control_request(uid, json.loads(raw))
+                except SystemExit as exc:
+                    if exc.code == 0:
+                        raise
+                    response = {"error": "Проверьте профиль и срок входа VK."}
+                except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, RecursionError,
+                        OverflowError, subprocess.SubprocessError):
+                    response = {"error": "Проверьте права, параметры профиля и состояние службы."}
+                with contextlib.suppress(OSError):
+                    conn.sendall(json.dumps(response).encode())
 
 
 def main(args):
@@ -498,6 +621,17 @@ def main(args):
         if args != ["status"] and os.geteuid() != 0:
             command.insert(0, "/usr/bin/sudo")
         os.execv(command[0], command)
+    if len(args) == 2 and args[0] == "--control" and os.geteuid() == 0:
+        return controller(int(args[1]))
+    if args in (["--grant"], ["--revoke"]) and os.geteuid() == 0:
+        uid = caller_uid()
+        grant = args == ["--grant"]
+        if grant:
+            with profile_dir():
+                if os.path.exists(CONFIG):
+                    require(read_config(CONFIG)["uid"] == uid)
+        os.execv("/usr/bin/systemctl", ["systemctl", "enable" if grant else "disable",
+                                         "--now", f"kilink-control@{uid}.socket"])
     if args not in (["--init"], ["--check"], ["--serve"], ["--profile"], ["--start"]):
         raise SystemExit("KiLink: неизвестная команда. Справка: kilink --help")
     if os.geteuid() != 0:
@@ -512,8 +646,7 @@ def main(args):
         raise SystemExit(78) from None
     if args == ["--start"]:
         # /run is cleared on reboot. Manual starts in this boot use the current profile.
-        fd = os.open(MANUAL, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        os.close(fd)
+        mark_manual()
         os.execv("/usr/bin/systemctl", ["systemctl", "start", "kilink.service"])
     elif args == ["--check"]:
         print(f"KiLink: режим {settings['mode']}, структура проверена без подключения.")
@@ -522,6 +655,9 @@ def main(args):
             serve(settings)
         except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError) as exc:
             raise SystemExit(f"KiLink: {type(exc).__name__}. Проверьте службу, права и маршруты.") from None
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(STATUS)
 
 
 def load_settings(args):
