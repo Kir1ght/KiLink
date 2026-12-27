@@ -11,6 +11,41 @@ class ServiceTests(unittest.TestCase):
     def setUp(self):
         self.config = json.loads(Path(__file__).with_name("config.example.json").read_text())
 
+    def test_help_before_config_or_privilege_check(self):
+        with patch("kilink.read_config") as read, patch("kilink.os.geteuid") as uid, \
+                patch("kilink.serve") as serve, patch("builtins.print") as output:
+            for args in ([], ["-h"], ["--help"]):
+                kilink.main(args)
+                self.assertIn("sudo kilink --init", output.call_args.args[0])
+            self.assertRaises(SystemExit, kilink.main, ["--unknown"])
+            uid.assert_not_called()
+            read.assert_not_called()
+            serve.assert_not_called()
+
+    def test_missing_profile_and_invalid_json(self):
+        with patch("kilink.os.geteuid", return_value=0), patch("kilink.read_config") as read:
+            read.side_effect = FileNotFoundError()
+            self.assertRaisesRegex(SystemExit, "--init", kilink.main, ["--check"])
+            read.side_effect = json.JSONDecodeError("secret", "secret", 0)
+            self.assertRaisesRegex(SystemExit, "строка 1, столбец 1", kilink.main, ["--check"])
+
+    def test_example_does_not_take_over_routes(self):
+        with patch("kilink.os.geteuid", return_value=0), \
+                patch("kilink.read_config", return_value=self.config), patch("kilink.serve") as serve:
+            for mode in ("auto", "direct", "vk"):
+                self.config["mode"] = mode
+                self.assertRaisesRegex(SystemExit, "пример", kilink.main, ["--serve"])
+            serve.assert_not_called()
+
+    def test_check_does_not_start_vpn(self):
+        self.config["vk"].update(peer="192.0.2.15:8080", hashes="fixture", password="fixture")
+        self.config["mode"] = "vk"
+        with patch("kilink.os.geteuid", return_value=0), \
+                patch("kilink.read_config", return_value=self.config), patch("kilink.serve") as serve, \
+                patch("builtins.print"):
+            kilink.main(["--check"])
+            serve.assert_not_called()
+
     def test_validate_modes(self):
         for mode in ("vk", "direct", "auto"):
             self.config["mode"] = mode

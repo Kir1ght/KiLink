@@ -1,6 +1,6 @@
 pkgname=kilink
 pkgver=2.4.9
-pkgrel=1
+pkgrel=2
 pkgdesc='Background VPN for Xray and VK Calls'
 arch=('x86_64')
 url='https://github.com/Kir1ght/KiLink'
