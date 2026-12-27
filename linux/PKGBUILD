@@ -8,10 +8,12 @@ license=('LicenseRef-PolyForm-Noncommercial-1.0.0')
 depends=('glibc' 'gcc-libs' 'iproute2' 'python' 'systemd' 'ca-certificates')
 optdepends=('xray>=26.11.9: automatic and direct Xray modes')
 makedepends=('rust')
-options=('!strip' '!debug')
+# GCC LTO objects from aws-lc-sys cannot be linked by rust-lld.
+options=('!strip' '!debug' '!lto')
 
 build() {
     cd "$startdir/../mobile"
+    export CFLAGS="${CFLAGS:-} -march=x86-64 -mtune=generic -fno-lto"
     export CARGO_TARGET_DIR="$srcdir/target"
     export RUSTFLAGS="--remap-path-prefix=$PWD=/source --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/build/cargo --remap-path-prefix=$srcdir=/build"
     cargo build --manifest-path rust-client/Cargo.toml --release --locked
