@@ -22,3 +22,8 @@ keystore.properties
 __pycache__/
 .ruff_cache/
 .venv/
+*.klbackup
+*.pkg.tar.*
+linux/config.json
+linux/pkg/
+linux/src/

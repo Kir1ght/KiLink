@@ -93,6 +93,68 @@ internal class Catalog(
     private val dir = File(ctx.noBackupFilesDir, "xray-feeds")
     private val key by lazy { deviceKey(ctx) }
 
+    internal suspend fun exportFeeds(): org.json.JSONArray {
+        ready.await()
+        return lock.withLock {
+            check(dir.listFiles().orEmpty().count { it.name.matches(Regex("[a-zA-Z0-9_-]{24}")) } == groups.value.size)
+            val result = org.json.JSONArray()
+            var size = 0L
+            for (group in groups.value) {
+                val body = record(group).current.raw
+                size += body.toByteArray().size
+                require(size <= BACKUP_LIMIT)
+                result.put(org.json.JSONObject().put("url",group.url).put("label",group.label)
+                    .put("enabled",group.enabled).put("refresh",group.autoRefresh).put("body",body)
+                    .put("pin",group.pin.orEmpty()).put("time",group.updated))
+            }
+            result
+        }
+    }
+
+    internal suspend fun restoreFeeds(feeds: org.json.JSONArray, applySettings: suspend () -> Unit) {
+        ready.await()
+        lock.withLock {
+            require(feeds.length() <= 64)
+            val merged = groups.value.associateBy { it.id }.toMutableMap()
+            val changes = linkedMapOf<String,Pair<Group,String>>()
+            for (index in 0 until feeds.length()) {
+                val item = feeds.getJSONObject(index)
+                val raw = item.getString("body")
+                val url = item.getString("url")
+                require(url.isEmpty() || subscriptionLink(url) == url)
+                val id = stableKey(url.ifEmpty { raw })
+                require(id !in changes)
+                val parsed = DirectImport.parse(raw)
+                val enabled = item.getBoolean("enabled")
+                val group = Group(id,item.getString("label").displayName(),url,item.getLong("time"),
+                    if (enabled) parsed.nodes else emptyList(),parsed.skipped,item.getString("pin").ifEmpty { null },
+                    enabled,item.getBoolean("refresh"),storedCount = parsed.nodes.size)
+                changes[id] = group to raw
+                merged[id] = group
+                require(merged.size <= 64 && merged.values.sumOf { it.storedCount } <= MAX_NODES)
+            }
+            val saved = mutableListOf<File>()
+            try {
+                for ((id,pair) in changes) {
+                    val file = File(dir,id)
+                    if (file.exists()) file.copyTo(File(dir,"$id.rollback"),overwrite = true)
+                    else check(!File(dir,"$id.rollback").exists())
+                    saved += file
+                    save(pair.first,pair.second,null)
+                }
+                applySettings()
+            } catch (e: Throwable) {
+                for (file in saved) {
+                    val old = File(dir,file.name + ".rollback")
+                    if (old.exists()) old.renameTo(file) else file.delete()
+                }
+                throw e
+            }
+            groups.value = merged.values.sortedByDescending { it.lastSuccess }
+            saved.forEach { File(dir,it.name + ".rollback").delete() }
+        }
+    }
+
     private fun save(group: Group, raw: String, previous: Snapshot?) {
         val bytes = ByteArrayOutputStream().apply {
             DataOutputStream(this).use { o ->

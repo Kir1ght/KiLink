@@ -122,7 +122,7 @@ internal suspend fun exitReport(tunnel: suspend () -> String, physical: (suspend
     return "$result\nФизическая сеть: $direct\n$comparison. Результат относится только к этим запросам."
 }
 
-private suspend fun checkExitIp(context: Context, compare: Boolean): String? = withLiveProbe { login ->
+internal suspend fun checkExitIp(context: Context, compare: Boolean): String? = withLiveProbe { login ->
     exitReport(tunnel = {
         requestIp { socket ->
             socket.connect(InetSocketAddress("127.0.0.1", login.port), 1000)

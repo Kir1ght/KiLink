@@ -416,6 +416,68 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
     private val dataStore = appContext.dataStore
     private val secureStore = SecureStringStore(appContext)
 
+    // Keep deployment credentials, device authorizations and VK sessions out of portable files.
+    private val portableStrings = listOf(PROFILE_NAME, PEER, VK_HASHES, SECONDARY_VK_HASH, PROTOCOL,
+        SNI, CUSTOM_TURN_IPS, SELECTED_TURN_SUBNET, USER_AGENT, EXCLUDED_APPS, WHITELIST_APPS,
+        DIRECT_DOMAINS, DIRECT_DOMAINS_BLACK, DIRECT_DOMAINS_WHITE, DIRECT_IPS_BLACK, DIRECT_IPS_WHITE,
+        CONNECTION_PASSWORD_LOCAL, OBFS_MODE, TURN_TRANSPORT, SRTP_MODE, VK_AUTH_MODE, VK_HASH_MODE,
+        SELECTED_FINGERPRINT, ACTIVE_CLIENT_IDS, SUBSCRIPTION_URL, SUBSCRIPTION_TITLE,
+        SUBSCRIPTION_UUID, SUBSCRIPTION_NODE)
+    private val portableFlags = listOf(MANUAL_PORTS_ENABLED, NO_DNS, IS_WHITELIST, CSQTT_LINK_MODE,
+        SPLIT_TUNNEL_WHITELIST_MIGRATED, DOMAIN_ROUTING_ENABLED, DOMAIN_IS_WHITELIST,
+        EXCLUDE_RU_ZONES_ENABLED, TEMPLATE_DOMAINS_ENABLED, IP_ROUTING_ENABLED, IP_IS_WHITELIST)
+    private val portableInts = listOf(WORKERS_PER_HASH, LISTEN_PORT, SERVER_PEER_PORT, SUBSCRIPTION_POWER)
+
+    internal suspend fun exportConnections(): org.json.JSONObject {
+        val source = dataStore.data.first()
+        val out = org.json.JSONObject()
+        out.put("active", source[ACTIVE_PROFILE] ?: 0)
+        for (i in 0..CsqttConstants.Profiles.MAX_INDEX) {
+            val row = org.json.JSONObject()
+            for (key in portableStrings + portableFlags + portableInts) {
+                source[getProfileKey(key, i)]?.let { row.put(key.name, it) }
+            }
+            source[getProfileKey(CSQTT_LINK, i)]?.let { raw ->
+                // Even an opaque participant link can contain VK credentials.
+                val link = com.csqtt.client.ui.legacy.utils.parseCsqttLink(raw)
+                if (link != null) {
+                    row.put(CSQTT_LINK.name, com.csqtt.client.ui.legacy.utils.formatCsqttLink(
+                        link.host, link.port, link.password, link.hashes, power = link.power))
+                } else row.put(CSQTT_LINK_MODE.name, false)
+            }
+            val password = readConnectionPasswordState(source, i)
+            check(password.state != StoredSecretState.Unreadable)
+            if (password.value.isNotEmpty()) row.put(CONNECTION_PASSWORD_LOCAL.name, password.value)
+            if (row.length() > 0) out.put(i.toString(), row)
+        }
+        return out
+    }
+
+    internal suspend fun restoreConnections(source: org.json.JSONObject) {
+        val active = source.getInt("active")
+        require(active in 0..CsqttConstants.Profiles.MAX_INDEX)
+        dataStore.edit { prefs ->
+            for (i in 0..CsqttConstants.Profiles.MAX_INDEX) {
+                val row = source.optJSONObject(i.toString()) ?: continue
+                fun <T> restore(key: Preferences.Key<T>, read: (String) -> T) {
+                    val target = getProfileKey(key, i)
+                    if (row.has(key.name)) prefs[target] = read(key.name) else prefs.remove(target)
+                }
+                portableStrings.forEach { restore(it, row::getString) }
+                restore(CSQTT_LINK) { key ->
+                    row.getString(key).also {
+                        require(com.csqtt.client.ui.legacy.utils.parseCsqttLink(it)?.vkAccessToken == "")
+                    }
+                }
+                portableFlags.forEach { restore(it, row::getBoolean) }
+                portableInts.forEach { restore(it, row::getInt) }
+                prefs.remove(getProfileKey(CONNECTION_PASSWORD, i))
+                prefs.remove(getProfileKey(CONNECTION_PASSWORD_ENCRYPTED, i))
+            }
+            prefs[ACTIVE_PROFILE] = active
+        }
+    }
+
     val activeProfile: Flow<Int> = dataStore.data.map {
         (it[ACTIVE_PROFILE] ?: CsqttConstants.Profiles.MIN_INDEX).coerceIn(
             CsqttConstants.Profiles.MIN_INDEX,

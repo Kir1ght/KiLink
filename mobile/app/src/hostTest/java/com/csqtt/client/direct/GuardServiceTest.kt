@@ -18,6 +18,48 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = CsqttApplication::class)
 class GuardServiceTest {
+    @Test fun portableProfilesSkipDeviceSecretsAndRoundTrip() = kotlinx.coroutines.runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = com.csqtt.client.SettingsStore(ctx)
+        store.saveProfileName(3,"Office")
+        store.saveActiveProfile(3)
+        store.saveConnectionPassword("demo value",3)
+        store.saveProfileParticipantLink(3,com.csqtt.client.ui.legacy.utils.formatCsqttLink(
+            "vpn.example",9000,"fixture",token = "must-stay-on-device"))
+        val profiles = store.exportConnections()
+        val link = profiles.getJSONObject("3").getString("csqtt_link")
+        val parsed = requireNotNull(com.csqtt.client.ui.legacy.utils.parseCsqttLink(link))
+        assertEquals("",parsed.vkAccessToken)
+        assertEquals("vpn.example",parsed.host)
+        assertEquals("Office",profiles.getJSONObject("3").getString("profile_name"))
+        assertFalse(profiles.toString().contains("vk_access_token"))
+        store.saveProfileName(3,"Renamed")
+        store.saveActiveProfile(0)
+        store.restoreConnections(profiles)
+        val result = store.exportConnections()
+        assertEquals(3,result.getInt("active"))
+        assertEquals("Office",result.getJSONObject("3").getString("profile_name"))
+        assertEquals("demo value",result.getJSONObject("3").getString("connection_password_local"))
+        val options = portableOptions(mapOf("active" to true,"root" to true,"strict_xray" to true,
+            "release_info" to "refresh","startup_BOOT" to true,"auto_included" to setOf("demo")))
+        assertEquals(3,options.length())
+        assertTrue(options.getBoolean("strict_xray"))
+        assertFalse(options.has("active"))
+    }
+
+    @Test fun updateRequiresOfficialUrlAndDigest() {
+        val name = "KiLink-2.5.0-250-arm64-RELEASE.apk"
+        val item = org.json.JSONObject().put("name",name).put("size",40_000_000)
+            .put("digest","sha256:" + "f".repeat(64))
+            .put("browser_download_url","https://github.com/Kir1ght/KiLink-Releases/releases/download/v2.5.0/$name")
+        val data = org.json.JSONObject().put("tag_name","v2.5.0").put("draft",false)
+            .put("prerelease",false).put("assets",org.json.JSONArray().put(item))
+        assertEquals(250,releaseFrom(data).code)
+        item.put("browser_download_url","https://example.org/$name")
+        assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
+        item.put("digest","invalid")
+        assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
+    }
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
 
     @Test fun oldPauseDoesNotRestartAndStrictPreferenceSurvives() {

@@ -1,0 +1,28 @@
+{
+  "uid": 1000,
+  "mode": "auto",
+  "selected": 0,
+  "nodes": [
+    {
+      "protocol": "vless",
+      "settings": {
+        "vnext": [{
+          "address": "vpn.example.org",
+          "port": 443,
+          "users": [{"id": "00000000-0000-4000-8000-000000000001", "encryption": "none"}]
+        }]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "tls",
+        "tlsSettings": {"serverName": "vpn.example.org"}
+      }
+    }
+  ],
+  "vk": {
+    "peer": "192.0.2.1:9000",
+    "hashes": "REPLACE_WITH_VK_CALL_HASH",
+    "password": "REPLACE_WITH_CONNECTION_PASSWORD",
+    "workers": 4
+  }
+}

@@ -106,12 +106,16 @@ internal object Direct {
         RootAccess.initialize()
         catalog = Catalog(ctx)
         clearLegacyTunnelState(ctx)
+        reloadPreferences()
+        observePreferences()
+    }
+
+    fun reloadPreferences() {
         home.value = HomeLayout.read(prefs.getString("mode_order","").orEmpty(),
             prefs.getStringSet("hidden_modes",emptySet()).orEmpty(),
             prefs.getBoolean("compact_modes",false),prefs.getBoolean("first_mode",false))
         mode.value = home.value.initial(Mode.entries.getOrNull(prefs.getInt("mode",0)) ?: Mode.VK)
         backend.value = if (prefs.getBoolean("fast",true)) Mode.AUTO else Mode.MANUAL
-        switchWifi.value = null
         allowGap.value = prefs.getBoolean("gap_consent",false)
         selected.value = prefs.getString("node","").orEmpty()
         autoWifi.value = if (!prefs.getBoolean("wifi",false)) null
@@ -121,6 +125,9 @@ internal object Direct {
         exclusive.value = dataWifi.value && prefs.getBoolean("exclusiveRadios",false)
         autoUpdate.value = prefs.getBoolean("updates",false)
         strict.value = prefs.getBoolean("strict_xray",false)
+    }
+
+    private fun observePreferences() {
         scope.launch(Dispatchers.Main) {
             SettingsStore(ctx).vkWifi.distinctUntilChanged().collect { action ->
                 val old = switchWifi.value

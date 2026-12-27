@@ -41,8 +41,8 @@ class SettingsRenderTest {
             val store = remember { SettingsStore(context) }
             CsqttV2Theme(themePalette = "focsq") {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    if (routing) V2RoutingScreen(store, "2.4.8", {})
-                    else V2SettingsScreen(store, "2.4.8", {}, {})
+                    if (routing) V2RoutingScreen(store, "2.4.9", {})
+                    else V2SettingsScreen(store, "2.4.9", {}, {})
                 }
             }
         }
@@ -89,6 +89,23 @@ class SettingsRenderTest {
         compose.onNodeWithText("Wi-Fi").performScrollTo().performClick()
         compose.onNodeWithText("Перейти на Авто").performScrollTo()
         frame("settings-wifi", "Запускать Прямой", "Запускать Авто", "Оставить VK", "Пауза VK", "Перейти на Прямой", "Перейти на Авто")
+    }
+
+    @Test fun releaseAndBackupPanels() {
+        render(false)
+        compose.onNodeWithText("Резервные копии").performScrollTo().performClick()
+        compose.onNodeWithText("Восстановить из файла").performScrollTo()
+        compose.onNodeWithText("Создать копию").assertIsNotEnabled()
+        compose.onNodeWithText("Восстановить из файла").assertIsNotEnabled()
+        frame("backup","Пароль · от 12 символов")
+        compose.onNodeWithText("Обновления KiLink").performScrollTo().performClick()
+        compose.onNodeWithText("Проверить обновления").performScrollTo()
+        frame("releases","Только Wi-Fi","Проверить обновления")
+        compose.onNodeWithText("Стабильность").performScrollTo().performClick()
+        compose.onNodeWithText("Восстановление зависшего соединения").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Безопасность").performScrollTo().performClick()
+        compose.onNodeWithText("Проверить маршрут в KiLink Share").performScrollTo()
+        frame("diagnostics","Проверить маршрут в KiLink Share")
     }
 
     @Test fun independentStartupSettings() {

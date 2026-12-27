@@ -1,4 +1,8 @@
-# Сборка KiLink 2.4.8
+# Сборка KiLink 2.4.9
+
+Для Arch Linux x86_64 перейдите в `linux/`, выполните `uv run --no-project python -B test_kilink.py` и `makepkg` от обычного пользователя. См. [инструкцию](linux/README.md). До публикации проверьте файлы `.BUILDINFO`, `.PKGINFO` и строки бинарника на наличие локальных путей и данных сборщика.
+
+## Android
 
 Проверенная среда: Linux x86_64, JDK 21, Android SDK 37, Build Tools 36.0.0, Gradle Wrapper 9.4.1. Задайте `JAVA_HOME` и `ANDROID_HOME`. Для первой загрузки зависимостей нужен интернет. Перед сборкой из корня проверьте готовые бинарные компоненты:
 

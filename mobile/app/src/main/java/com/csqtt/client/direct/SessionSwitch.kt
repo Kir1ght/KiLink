@@ -97,7 +97,7 @@ internal object SessionSwitch {
     fun request(context: Context, target: Mode, auto: Boolean = false, profile: Int? = null,
                 valid: () -> Boolean = { true }) {
         val ctx = context.applicationContext
-        if (auto && pending.value != null) return
+        if (Backup.restoring.get() || (auto && pending.value != null)) return
         if (TrafficProfile.needsReview(ctx)) {
             if (!auto) TrafficProfile.warn(ctx)
             return

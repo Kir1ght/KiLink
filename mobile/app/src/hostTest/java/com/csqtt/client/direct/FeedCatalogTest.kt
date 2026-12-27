@@ -24,6 +24,23 @@ import javax.crypto.spec.SecretKeySpec
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36],application = CsqttApplication::class)
 class FeedCatalogTest {
+    @Test fun backupPreservesPinnedSourcesAndRollsBackOnFailure() = runBlocking {
+        val catalog = enabledCatalog()
+        assertNull(catalog.add(sub,"Home",review()).await())
+        val snapshot = catalog.exportFeeds()
+        assertEquals(1,snapshot.length())
+        snapshot.getJSONObject(0).put("label","Remote")
+        val result = runCatching { catalog.restoreFeeds(snapshot) { error("Storage unavailable") } }
+        assertTrue(result.isFailure)
+        val again = enabledCatalog()
+        again.ready.await()
+        assertEquals("Home",again.groups.value.single().label)
+        again.restoreFeeds(snapshot) {}
+        val restored = again.groups.value.single()
+        assertEquals("Remote",restored.label)
+        assertEquals(digest,restored.pin)
+        assertEquals(1,restored.nodes.size)
+    }
     @get:Rule val compose = createComposeRule()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val sub = "https://192.0.2.1:2096/list/fixture-private"

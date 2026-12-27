@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VpnKey
@@ -434,11 +435,21 @@ fun V2SettingsScreen(
             SettingsGroup("Стабильность", "Автовыбор, резерв и аккумулятор", Icons.Rounded.Speed,
                 group == "stability", { expand("stability") }) {
                 com.csqtt.client.direct.StabilityPanel()
+                com.csqtt.client.direct.RecoveryPanel()
             }
             SettingsGroup("Безопасность", "Диагностика, внешний IP и отчёт", Icons.Rounded.Security,
                 group == "security", { expand("security") }) {
                 com.csqtt.client.direct.SecurityPanel()
+                com.csqtt.client.direct.LeakPanel()
                 com.csqtt.client.direct.ExitIpPanel()
+            }
+            SettingsGroup("Резервные копии", "Сохранить или восстановить из файла с паролем", Icons.Rounded.Lock,
+                group == "backup", { expand("backup") }) {
+                com.csqtt.client.direct.BackupPanel()
+            }
+            SettingsGroup("Обновления KiLink", "GitHub · проверка подписи APK", Icons.Rounded.Refresh,
+                group == "releases", { expand("releases") }) {
+                com.csqtt.client.direct.ReleasePanel()
             }
             SettingsGroup("Дополнительно", "DNS, MTU, две сети и раздача", Icons.Rounded.Tune,
                 group == "links", { expand("links") }) {

@@ -89,13 +89,13 @@ object CsqttConstants {
         const val ACTION_UPDATE = "update"
 
         const val GITHUB_RELEASES_URL =
-            "https://api.github.com/repos/luminescq/focsq/releases?per_page=30"
+            "https://api.github.com/repos/Kir1ght/KiLink-Releases/releases?per_page=30"
         const val GITHUB_LATEST_RELEASE_URL =
-            "https://api.github.com/repos/luminescq/focsq/releases/latest"
+            "https://api.github.com/repos/Kir1ght/KiLink-Releases/releases/latest"
         const val GITHUB_LATEST_RELEASE_WEB_URL =
-            "https://github.com/luminescq/focsq/releases/latest"
+            "https://github.com/Kir1ght/KiLink-Releases/releases/latest"
         const val GITHUB_RELEASE_TAG_URL_PREFIX =
-            "https://github.com/luminescq/focsq/releases/tag/"
+            "https://github.com/Kir1ght/KiLink-Releases/releases/tag/"
         const val GITHUB_TAGS_URL =
             "https://api.github.com/repos/luminescq/focsq/tags?per_page=100"
         const val GITHUB_TAG_TREE_URL_PREFIX =

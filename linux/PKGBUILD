@@ -1,0 +1,29 @@
+pkgname=kilink
+pkgver=2.4.9
+pkgrel=1
+pkgdesc='Background VPN for Xray and VK Calls'
+arch=('x86_64')
+url='https://github.com/Kir1ght/KiLink'
+license=('LicenseRef-PolyForm-Noncommercial-1.0.0')
+depends=('glibc' 'gcc-libs' 'iproute2' 'python' 'systemd' 'ca-certificates')
+optdepends=('xray>=26.11.9: automatic and direct Xray modes')
+makedepends=('rust')
+options=('!strip' '!debug')
+
+build() {
+    cd "$startdir/../mobile"
+    export CARGO_TARGET_DIR="$srcdir/target"
+    export RUSTFLAGS="--remap-path-prefix=$PWD=/source --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/build/cargo --remap-path-prefix=$srcdir=/build"
+    cargo build --manifest-path rust-client/Cargo.toml --release --locked
+}
+
+package() {
+    install -Dm755 "$srcdir/target/release/client" "$pkgdir/usr/lib/kilink/client"
+    install -Dm755 "$startdir/kilink.py" "$pkgdir/usr/bin/kilink"
+    install -Dm644 "$startdir/kilink.service" "$pkgdir/usr/lib/systemd/system/kilink.service"
+    install -Dm644 "$startdir/kilink.conf" "$pkgdir/usr/lib/sysusers.d/kilink.conf"
+    install -Dm644 "$startdir/config.example.json" "$pkgdir/usr/share/kilink/config.example.json"
+    install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/kilink/README.md"
+    install -Dm644 "$startdir/../mobile/LICENSE" "$pkgdir/usr/share/licenses/kilink/LICENSE"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/kilink/" "$startdir"/../mobile/app/src/main/assets/licenses/*
+}

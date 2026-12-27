@@ -1,0 +1,299 @@
+#!/usr/bin/python -I
+"""Foreground supervisor for kilink.service. Only the supervisor manages routes."""
+import contextlib
+import fcntl
+import ipaddress
+import json
+import os
+import pwd
+import secrets
+import select
+import signal
+import socket
+import ssl
+import stat
+import struct
+import subprocess
+import sys
+import time
+
+DEVICE = "kilink0"
+TABLE = "22490"
+CONFIG = "/etc/kilink/config.json"
+IP = "/usr/bin/ip"
+XRAY = "/usr/bin/xray"
+VK = "/usr/lib/kilink/client"
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("Invalid KiLink configuration or session")
+
+
+def check_config(config):
+    require(type(config["uid"]) is int and 1000 <= config["uid"] < 65534)
+    mode = config["mode"]
+    require(mode in ("auto", "direct", "vk"))
+    if mode == "vk":
+        vk = config["vk"]
+        host, port = vk["peer"].rsplit(":", 1)
+        ipaddress.IPv4Address(host)
+        require(port.isdigit() and 1 <= int(port) <= 65535)
+        for field in ("hashes", "password"):
+            require(isinstance(vk[field], str) and 0 < len(vk[field]) < 16000 and "\0" not in vk[field])
+        require(type(vk.get("workers", 4)) is int and 1 <= vk.get("workers", 4) <= 32)
+    else:
+        nodes = config["nodes"]
+        require(isinstance(nodes, list) and 1 <= len(nodes) <= 64)
+        for node in nodes:
+            require(node["protocol"] in ("vless", "vmess", "trojan", "shadowsocks", "hysteria"))
+            require(isinstance(node["settings"], dict))
+        index = config.get("selected", 0)
+        require(type(index) is int and 0 <= index < len(nodes))
+    return config
+
+
+def read_config(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077)
+        require(info.st_size <= 1024 * 1024)
+        return check_config(json.load(stream))
+
+
+def ip(*args, check=True):
+    return subprocess.run([IP, *args], check=check, timeout=5, capture_output=True).stdout
+
+
+def rules(uid, family):
+    selector = ["uidrange", f"{uid}-{uid}"]
+    yield [family, "rule", "add", "priority", "12491", *selector, "unreachable"]
+    yield [family, "rule", "add", "priority", "12490", *selector, "lookup", TABLE]
+
+
+def add_rule(stack, rule):
+    # A stop between the kernel accepting a rule and registering its undo
+    # would leave the desktop user's traffic blocked after systemctl stop.
+    old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
+    try:
+        ip(*rule)
+        stack.callback(ip, rule[0], "rule", "del", *rule[3:], check=False)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, old)
+
+
+@contextlib.contextmanager
+def tunnel(uid, vk):
+    # An exclusive TUN prevents accidental reuse of a foreign persistent interface.
+    with open("/dev/net/tun", "r+b", buffering=0) as tun, contextlib.ExitStack() as stack:
+        flags = 0x0001 | 0x1000 | 0x8000  # IFF_TUN | IFF_NO_PI | IFF_TUN_EXCL
+        fcntl.ioctl(tun, 0x400454CA, struct.pack("16sH22x", DEVICE.encode(), flags))
+        ip("link", "set", DEVICE, "mtu", "1280", "up")
+        for family in ("-4", "-6"):
+            entries = json.loads(ip("-j", family, "rule", "show"))
+            require(all(r.get("priority") not in (12490, 12491) for r in entries))
+            require(not ip(family, "route", "show", "table", TABLE, check=False).strip())
+            for rule in rules(uid, family):
+                add_rule(stack, rule)
+        if not vk:
+            ip("addr", "add", "198.18.249.1/32", "dev", DEVICE)
+            ip("-6", "addr", "add", "fd00:249::1/128", "dev", DEVICE, "nodad")
+            for family in ("-4", "-6"):
+                ip(family, "route", "add", "default", "dev", DEVICE, "table", TABLE)
+        yield tun.fileno()
+
+
+@contextlib.contextmanager
+def child(command, env, account, fds=(), output=subprocess.DEVNULL):
+    process = subprocess.Popen(
+        command, env=env, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.DEVNULL,
+        user=account.pw_uid, group=account.pw_gid, extra_groups=[], pass_fds=fds, cwd="/",
+    )
+    try:
+        yield process
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        process.stdin.close()
+        if process.stdout:
+            process.stdout.close()
+
+
+def xray_config(node, port, password):
+    return {
+        "log": {"loglevel": "none"},
+        "inbounds": [
+            {"protocol": "tun", "settings": {"name": DEVICE, "mtu": 1280}},
+            {"protocol": "socks", "listen": "127.0.0.1", "port": port,
+             "settings": {"auth": "password", "accounts": [{"user": "probe", "pass": password}]}},
+        ],
+        "outbounds": [node],
+    }
+
+
+def verify(port, password, host):
+    # TLS handshake over an authenticated loopback SOCKS connection to this core.
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+        def exact(count):
+            data = b""
+            while len(data) < count:
+                part = conn.recv(count - len(data))
+                require(part)
+                data += part
+            return data
+
+        conn.sendall(b"\x05\x01\x02")
+        require(exact(2) == b"\x05\x02")
+        conn.sendall(b"\x01\x05probe" + bytes([len(password)]) + password.encode())
+        require(exact(2) == b"\x01\x00")
+        conn.sendall(b"\x05\x01\x00\x03" + bytes([len(host)]) + host.encode() + b"\x01\xbb")
+        require(exact(3) == b"\x05\x00\x00")
+        kind = exact(1)[0]
+        size = exact(1)[0] if kind == 3 else {1: 4, 4: 16}.get(kind)
+        require(size)
+        exact(size + 2)
+        with ssl.create_default_context().wrap_socket(conn, server_hostname=host) as tls:
+            tls.sendall(f"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+            with tls.makefile("rb") as response:
+                require(response.readline(256).split()[1] in (b"200", b"204"))
+
+
+def run_xray(node, fd, account):
+    password = secrets.token_hex(24)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with child([XRAY, "run", "-format", "json", "-c", "stdin:"],
+               {"XRAY_TUN_FD": str(fd)}, account, (fd,)) as proc:
+        proc.stdin.write(json.dumps(xray_config(node, port, password)).encode())
+        proc.stdin.close()
+        failures = 0
+        delay = 1
+        while proc.poll() is None:
+            try:
+                proc.wait(timeout=delay)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            for host in ("cp.cloudflare.com", "www.gstatic.com"):
+                try:
+                    verify(port, password, host)
+                    if delay != 30:
+                        print("Xray: туннель отвечает", flush=True)
+                    failures = 0
+                    delay = 30
+                    break
+                except (OSError, ValueError, IndexError):
+                    continue
+            else:
+                failures += 1
+                delay = 3
+                if failures >= 2:
+                    break
+
+
+def vk_address(line):
+    prefix = b"__CSQTT_EVENT__|CONFIG|"
+    if not line.startswith(prefix):
+        return None
+    fields = json.loads(line[len(prefix):])["config"].split(":")
+    if fields[0] != "TUNCONF":
+        return None
+    addr = ipaddress.IPv4Address(fields[1])
+    require(not (addr.is_multicast or addr.is_loopback or addr.is_unspecified or addr.is_reserved))
+    return str(addr)
+
+
+def send_tun(name, fd, pid, uid):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(4)
+        conn.connect("\0" + name)
+        peer = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        require(peer[:2] == (pid, uid))
+        require(socket.send_fds(conn, [b"\x01"], [fd]) == 1 and conn.recv(1) == b"\x01")
+
+
+def run_vk(profile, fd, account):
+    name = "kilink_" + secrets.token_hex(18)
+    args = [VK, "--peer", profile["peer"], "--vk-auth-mode", "vkcalls",
+            "--tun-uds", name, "--workers", str(profile.get("workers", 4))]
+    env = {"KILINK_VK": profile["hashes"], "CSQTT_PASSWORD": profile["password"], "CSQTT_EVENTS": "1"}
+    with child(args, env, account, output=subprocess.PIPE) as proc:
+        deadline = time.monotonic() + 120
+        buffer = b""
+        active = None
+        while proc.poll() is None:
+            if not active and time.monotonic() >= deadline:
+                return
+            if not select.select([proc.stdout], [], [], 2)[0]:
+                continue
+            chunk = os.read(proc.stdout.fileno(), 65536)
+            if not chunk:
+                return
+            buffer += chunk
+            require(len(buffer) <= 1024 * 1024)
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
+                if line.startswith(b"__CSQTT_EVENT__|TUN_LOST|"):
+                    return
+                address = vk_address(line)
+                if not address or address == active:
+                    continue
+                if active:
+                    return
+                ip("-4", "addr", "flush", "dev", DEVICE)
+                ip("-4", "addr", "add", address + "/32", "dev", DEVICE)
+                send_tun(name, fd, proc.pid, account.pw_uid)
+                ip("-4", "route", "replace", "default", "dev", DEVICE, "table", TABLE)
+                active = address
+                print("VK Звонки: интерфейс передан клиенту", flush=True)
+
+
+def serve(config):
+    account = pwd.getpwnam("kilink")
+    require(0 < account.pw_uid < 1000 and account.pw_gid != 0)
+    mode = config["mode"]
+    if not os.access(VK if mode == "vk" else XRAY, os.X_OK):
+        raise SystemExit("KiLink: установите клиент VK" if mode == "vk" else "KiLink: установите xray")
+    index = config.get("selected", 0)
+    backoff = 1
+    with tunnel(config["uid"], mode == "vk") as fd:
+        while True:
+            started = time.monotonic()
+            try:
+                if mode == "vk":
+                    run_vk(config["vk"], fd, account)
+                else:
+                    run_xray(config["nodes"][index], fd, account)
+            except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+                pass
+            if mode == "auto":
+                index = (index + 1) % len(config["nodes"])
+            if time.monotonic() - started > 90:
+                backoff = 1
+            print(f"{mode}: повторное подключение через {backoff} с", flush=True)
+            time.sleep(backoff)
+            backoff = min(60, 2 * backoff)
+
+
+def stop(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    raise SystemExit(0)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    try:
+        settings = read_config(CONFIG)
+        if sys.argv[1:] == ["--check"]:
+            print(f"KiLink: режим {settings['mode']}, структура конфигурации проверена")
+        elif sys.argv[1:] == ["--serve"]:
+            serve(settings)
+        else:
+            raise SystemExit("Использование: kilink --check | --serve")
+    except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"KiLink: {type(exc).__name__}. Проверьте конфигурацию, права и маршруты.") from None

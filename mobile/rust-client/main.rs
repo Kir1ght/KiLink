@@ -221,6 +221,15 @@ fn runtime_worker_threads_with_limit(
 }
 
 async fn run(arguments: Arguments) -> Result<i32> {
+    #[cfg(target_os = "linux")]
+    let arguments = if arguments.vk.is_empty() {
+        Arguments {
+            vk: std::env::var("KILINK_VK").unwrap_or_default(),
+            ..arguments
+        }
+    } else {
+        arguments
+    };
     if arguments.validate_vk_hashes {
         run_vk_hash_validation(&arguments).await?;
         return Ok(EXIT_NORMAL);

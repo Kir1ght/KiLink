@@ -1,0 +1,26 @@
+[Unit]
+Description=KiLink VPN
+After=network.target systemd-sysusers.service
+Wants=network.target
+ConditionPathExists=/etc/kilink/config.json
+
+[Service]
+ExecStart=/usr/bin/kilink --serve
+Restart=on-failure
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LimitCORE=0
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_KILL
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

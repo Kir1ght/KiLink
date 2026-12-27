@@ -1,5 +1,9 @@
 package com.csqtt.client
 
+import com.csqtt.client.direct.Recovery
+import com.csqtt.client.direct.SilenceDetector
+import com.csqtt.client.direct.IoPoint
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -133,6 +137,8 @@ object TunnelManager {
         var fatalRouteFailure = false
         @Volatile var terminalFailure = false
         var delivered = 0L
+        var silence = SilenceDetector()
+        var recovering = false
         val readyWorkers = mutableSetOf<Int>()
         val dtlsWorkers = mutableSetOf<Int>()
         val unavailableManualHashes = mutableSetOf<String>()
@@ -434,11 +440,25 @@ object TunnelManager {
                 if (event.active == 0 || !vpnReady.value || waitingForNetwork.value) {
                     trafficConfirmed.value = false
                 } else if (event.delivered > identity.delivered) {
+                    if (identity.recovering) {
+                        identity.recovering = false
+                        activeContext()?.let { Recovery.record(it,"VK: доставка пакетов восстановлена") }
+                    }
                     lastDelivery = now
                     if (!trafficConfirmed.value) updateProcessLog(identity, "delivery",
                         "[TUN] TCP ACK · поколение ${identity.generation} · ${now - processStartedAtMs} мс от запуска", 20, false, LogLevel.OK)
                     trafficConfirmed.value = true
                 } else if (now - lastDelivery > 60_000L) trafficConfirmed.value = false
+                val level = Recovery.level()
+                if (level == null || event.active == 0 || !vpnReady.value || waitingForNetwork.value ||
+                    event.delivered > identity.delivered) {
+                    identity.silence = SilenceDetector()
+                } else if (identity.silence.observe(IoPoint(event.bytesDown,event.bytesUp),now,level.silence) &&
+                    !stopping.value && !autoPausedForWifi.value && Recovery.allowVk(now)) {
+                    activeContext()?.let { ctx ->
+                        requestTransportRestart(ctx,"vk_stall","[VK] Нет ответов при отправке · обновление транспорта",identity.generation)
+                    }
+                }
                 identity.delivered = event.delivered
                 if (previous > 0 && event.active == 0) scheduleWorkerZeroRecovery(identity)
                 if (workerRecoveryPolicy.observe(event.active)) {
@@ -830,12 +850,14 @@ object TunnelManager {
                     if (
                         lifecycleCommand.get() != command ||
                         !running.value || stopping.value ||
-                        (expectedGeneration != null && if (logKey == "network_swap")
+                        (expectedGeneration != null && if (logKey == "network_swap" || logKey == "vk_stall")
                             liveGeneration != expectedGeneration else !canRefresh(expectedGeneration)) ||
                         currentParams != params
                     ) {
                         return@withLock
                     }
+                    if (logKey == "vk_stall" && (Recovery.level() == null || !vpnReady.value ||
+                            waitingForNetwork.value || autoPausedForWifi.value)) return@withLock
                     val epoch = lifecycleState.requestRestart() ?: return@withLock
                     restartJob?.cancel()
                     restartJob = null
@@ -849,6 +871,7 @@ object TunnelManager {
                         scheduleRestartLocked(appContext, newParams, epoch, 0)
                     } else {
                         startProcessLocked(appContext, newParams, epoch)
+                        if (logKey == "vk_stall") processIdentity?.recovering = true
                     }
                 }
             } finally {

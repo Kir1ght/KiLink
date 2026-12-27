@@ -37,6 +37,10 @@ class MainActivity : Activity() {
             content.addView(this)
         }
         label("KiLink · Раздача", 24f)
+        content.addView(Button(this).apply {
+            text = "Проверка утечек без раздачи"
+            setOnClickListener { startActivity(android.content.Intent(this@MainActivity,LeakActivity::class.java)) }
+        })
         label("1. Включите VPN KiLink (VK или Xray) и защищённую точку доступа Wi-Fi вручную.\n" +
             "2. Подключите клиент и выберите адрес его шлюза.\n" +
             "3. Запустите раздачу и вручную настройте SOCKS5 с DNS через прокси на клиенте.")

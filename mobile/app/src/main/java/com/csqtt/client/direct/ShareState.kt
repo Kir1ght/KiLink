@@ -12,8 +12,8 @@ class ShareState : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
         ctx.enforceCallingPermission("com.kilink.next.permission.SHARE", "KiLink Share")
-        if (method != "ready") return null
-        val ready = Direct.prefs.getBoolean("share_enabled",false) &&
+        if (method != "ready" && method != "diagnose") return null
+        val ready = (method == "diagnose" || Direct.prefs.getBoolean("share_enabled",false)) &&
             SessionSwitch.pending.value == null && (
             Direct.status.value.stage == Stage.ONLINE ||
             (TunnelManager.running.value && TunnelManager.vpnReady.value && !TunnelManager.stopping.value &&

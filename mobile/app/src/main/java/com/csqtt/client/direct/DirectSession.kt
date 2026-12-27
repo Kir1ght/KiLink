@@ -316,6 +316,8 @@ internal class DirectSession(private val service: TunVpnService) {
         val auto = request.auto
         var backoff = 3L
         var failedKey: String? = null
+        var incident = false
+        var unstable = 0
         while (currentCoroutineContext().isActive && target.value == request) {
             if (context.physical() != net) {
                 signal()
@@ -338,10 +340,21 @@ internal class DirectSession(private val service: TunVpnService) {
                 continue
             }
             backoff = 3
+            val started = SystemClock.elapsedRealtime()
+            if (incident && Recovery.level() != null) {
+                Recovery.record(context,when {
+                    recovered -> "Xray: подключён резервный сервер"
+                    auto -> "Авто: туннель снова отвечает"
+                    else -> "Прямой: выбранный сервер снова отвечает"
+                })
+            }
+            val silence = SilenceDetector()
+            var sampleAt = started
+            var idle = false
             var policy = Direct.autoPolicy.value
             var health = AutoHealth(policy,nextSwitch)
             var lastIo = runCatching { IoPoint.now() }.getOrNull()
-            var nextCheck = SystemClock.elapsedRealtime() + AutoPolicy.CHECK_MS
+            var nextCheck = started + (Recovery.level()?.period ?: AutoPolicy.CHECK_MS)
             while (currentCoroutineContext().isActive && core.alive()) {
                 delay(minOf(1500L,(nextCheck - SystemClock.elapsedRealtime()).coerceAtLeast(200L)))
                 signal()
@@ -358,14 +371,31 @@ internal class DirectSession(private val service: TunVpnService) {
                         Direct.available(Mode.AUTO).none { it.key == standby?.first?.key })) dropReserve()
                 if (auto && !saving && Options.on("reserve") && context.physical() == net)
                     Direct.status.value.node?.let { prepareReserve(net,it) }
-                if (SystemClock.elapsedRealtime() < nextCheck || context.physical() != net) continue
+                val now = SystemClock.elapsedRealtime()
+                val level = Recovery.level()
+                if (level != null && now >= sampleAt && !saving) {
+                    sampleAt = now + 3000
+                    val point = runCatching { IoPoint.now() }.getOrNull()
+                    if (point != null) {
+                        if (silence.observe(point,now,level.silence / 3)) nextCheck = now
+                        idle = point == lastIo
+                        if (!idle) nextCheck = minOf(nextCheck,sampleAt + level.period)
+                    }
+                }
+                if (now < nextCheck || context.physical() != net) continue
                 val current = Direct.status.value.node ?: break
                 if (policy != Direct.autoPolicy.value) {
                     policy = Direct.autoPolicy.value
                     health = AutoHealth(policy,nextSwitch)
                 }
-                nextCheck = SystemClock.elapsedRealtime() + if (saving) 60_000L else if (auto) AutoPolicy.CHECK_MS else 30_000L
+                nextCheck = now + when {
+                    saving || (level != null && idle) -> 60_000L
+                    level != null -> level.period
+                    auto -> AutoPolicy.CHECK_MS
+                    else -> 30_000L
+                }
                 val online = core.verify()
+                if (!online && level != null) nextCheck = SystemClock.elapsedRealtime() + 3000L
                 val ms = if (auto && online && !saving) Pings.sample(net,current)?.ms else null
                 if (target.value != request || !core.alive()) break
                 if (context.physical() != net) continue
@@ -401,7 +431,9 @@ internal class DirectSession(private val service: TunVpnService) {
             if (auto && failedKey != null) failure(net,failedKey)
             if (!core.alive()) deviceEvent("xray_exit","[XRAY] Процесс ядра завершился",true)
             onCoreFailure()
-            delay(1000)
+            incident = true
+            unstable = if (SystemClock.elapsedRealtime() - started < 90_000) minOf(unstable + 1,7) else 0
+            delay(if (Recovery.level() == null) 1000L else minOf(60_000L,1000L shl maxOf(0,unstable - 1)))
         }
     }
 

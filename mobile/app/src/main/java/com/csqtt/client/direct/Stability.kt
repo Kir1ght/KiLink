@@ -69,7 +69,7 @@ internal class ServerHistory {
 
 internal val history = ServerHistory()
 
-@Composable private fun Option(key: String, title: String, hint: String, idleOnly: Boolean = false) {
+@Composable internal fun Option(key: String, title: String, hint: String, idleOnly: Boolean = false) {
     var checked by remember(key) { mutableStateOf(Options.on(key)) }
     val status by Direct.status.collectAsState()
     val pending by SessionSwitch.pending.collectAsState()
@@ -103,6 +103,6 @@ internal val history = ServerHistory()
     Option("handover","Переход Wi-Fi ↔ LTE","По возможности сохранить Xray, направляя новые подключения через текущую сеть.",true)
     Option("dual","Две сети","Чередовать новые TCP-подключения к серверу между Wi-Fi и мобильной сетью. Включает переходы. Расходует мобильный трафик даже на Wi-Fi.",true)
     HorizontalDivider()
-    Option("share_enabled","Разрешить KiLink Раздача","Для VK и Xray через VPN Android. Установите дополнительный APK, включите его в VPN и откройте на телефоне. Разрешение можно отозвать здесь.")
+    Option("share_enabled","Разрешить раздачу через KiLink Share","Для VK и Xray. Установите отдельное приложение KiLink Share и включите его в VPN. Проверка утечек работает и без этого разрешения.")
     Details("Включите защищённую точку доступа вручную. На клиенте укажите SOCKS5 с DNS через прокси. Только TCP к публичным IPv4. Правила прямого выхода продолжают действовать.")
 }
