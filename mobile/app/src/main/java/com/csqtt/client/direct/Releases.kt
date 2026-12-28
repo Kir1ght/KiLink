@@ -29,7 +29,7 @@ import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
-private const val REPO = "Kir1ght/KiLink-Releases"
+private const val REPO = "Kir1ght/KiLink"
 private const val API = "https://api.github.com/repos/$REPO/releases/latest"
 private const val CERT = "d9d5331e9ed7e84a9ad21be6109fcb27a93537c927807f359e4c1e2dc4d8e694"
 private const val JOB = 24901

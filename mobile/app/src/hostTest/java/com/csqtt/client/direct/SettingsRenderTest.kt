@@ -46,7 +46,7 @@ class SettingsRenderTest {
                 val appearance = store.appearance.collectAsState(original).value
                 CsqttV2Theme(appearance) {
                     Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
-                        V2SettingsScreen(store, "2.5.1", {}, {})
+                        V2SettingsScreen(store, "2.5.2", {}, {})
                     }
                 }
             }
@@ -82,8 +82,8 @@ class SettingsRenderTest {
             val store = remember { SettingsStore(context) }
             CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
-                    if (routing) V2RoutingScreen(store, "2.5.1", {})
-                    else V2SettingsScreen(store, "2.5.1", {}, {})
+                    if (routing) V2RoutingScreen(store, "2.5.2", {})
+                    else V2SettingsScreen(store, "2.5.2", {}, {})
                 }
             }
         }

@@ -60,16 +60,20 @@ class GuardServiceTest {
     }
 
     @Test fun updateRequiresOfficialUrlAndDigest() {
-        val name = "KiLink-2.5.1-251-arm64-RELEASE.apk"
+        val name = "KiLink-2.5.2-252-arm64-RELEASE.apk"
         val item = org.json.JSONObject().put("name",name).put("size",40_000_000)
             .put("digest","sha256:" + "f".repeat(64))
-            .put("browser_download_url","https://github.com/Kir1ght/KiLink-Releases/releases/download/v2.5.1/$name")
-        val data = org.json.JSONObject().put("tag_name","v2.5.1").put("draft",false)
+            .put("browser_download_url","https://github.com/Kir1ght/KiLink/releases/download/v2.5.2/$name")
+        val data = org.json.JSONObject().put("tag_name","v2.5.2").put("draft",false)
             .put("prerelease",false).put("assets",org.json.JSONArray().put(item))
-        assertEquals(251,releaseFrom(data).code)
+        assertEquals(252,releaseFrom(data).code)
+        val url = item.getString("browser_download_url")
+        data.put("tag_name","arch-2.5.2-1")
+        assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
+        data.put("tag_name","v2.5.2")
         item.put("browser_download_url","https://example.org/$name")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
-        item.put("digest","invalid")
+        item.put("browser_download_url",url).put("digest","invalid")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
     }
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
