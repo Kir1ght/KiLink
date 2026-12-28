@@ -2,7 +2,7 @@ package com.csqtt.client.direct
 
 internal enum class VkWifi(val title: String, val target: Mode? = null) {
     KEEP("Оставить VK"), PAUSE("Пауза VK"),
-    MANUAL("Перейти на Прямой", Mode.MANUAL), AUTO("Перейти на Авто", Mode.AUTO)
+    MANUAL("Перейти на Direct", Mode.MANUAL), AUTO("Перейти на Auto", Mode.AUTO)
 }
 
 internal fun vkWifiPolicy(pause: Boolean, replace: Boolean, manual: Boolean = false) = when {

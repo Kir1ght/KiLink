@@ -22,8 +22,9 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.DropdownMenu
+import com.csqtt.client.ui.v2.components.ChoiceMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -160,7 +161,7 @@ internal fun CompactDropdownSetting(
                 }
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp))
             }
-            DropdownMenu(
+            ChoiceMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
                 modifier = Modifier.widthIn(min = 160.dp, max = 220.dp),
@@ -168,6 +169,9 @@ internal fun CompactDropdownSetting(
                 options.forEach { (key, label) ->
                     val itemIndicator = indicatorProvider?.invoke(key)
                     DropdownMenuItem(
+                        leadingIcon = if (key == selectedKey) {
+                            { Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) }
+                        } else null,
                         text = {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(start = 5.dp, top = 2.dp, bottom = 2.dp),

@@ -17,4 +17,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "KiLink"
 include(":app")
-include(":share")

@@ -27,12 +27,12 @@ internal fun TrafficEditor(draft: TrafficProfile, edit: (TrafficProfile) -> Unit
         }
         when (draft.mode) {
             RuleMode.SIMPLE -> {
-                Note("Один список для ВК, Прямого и Авто. Без правил по адресам и сайтам.")
+                Note("Один список для ВК, Direct и Auto. Без правил по адресам и сайтам.")
                 Note("Белый список — через туннель только выбранные приложения. Чёрный — все, кроме выбранных.")
             }
-            RuleMode.CLASSIC -> Note("Приложения, адреса и домены только для ВК. В Прямом и Авто весь трафик идёт через сервер.")
+            RuleMode.CLASSIC -> Note("Приложения, адреса и домены только для ВК. В Direct и Auto весь трафик идёт через сервер.")
         }
-        if (strict) Note("Строгая защита Xray включена. В Прямом и Авто список приложений не применяется.")
+        if (strict) Note("Строгая защита Xray включена. В Direct и Auto список приложений не применяется.")
         if (draft.review) Text("Прежний режим удалён. Его блокировки и исключения не перенесутся. Проверьте списки и нажмите «Применить». До этого запуск VPN приостановлен.",
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }

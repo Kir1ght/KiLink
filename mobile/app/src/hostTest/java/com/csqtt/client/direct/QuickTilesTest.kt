@@ -20,7 +20,7 @@ class QuickTilesTest {
         assertEquals(AutoTile::class.java,Mode.AUTO.quickTile.service)
         assertEquals(R.drawable.ic_qs_auto,Mode.AUTO.quickTile.icon)
         assertEquals(3,QuickTile.entries.map { it.icon }.distinct().size)
-        assertEquals(listOf("Через ВК","Прямой","Авто"),Mode.entries.map { context.getString(it.quickTile.title) })
+        assertEquals(listOf("VK Calls","Direct","Auto"),Mode.entries.map { context.getString(it.quickTile.title) })
         for (tile in QuickTile.entries) {
             val info = context.packageManager.getServiceInfo(ComponentName(context,tile.service),0)
             assertTrue(info.exported)

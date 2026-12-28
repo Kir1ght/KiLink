@@ -224,7 +224,7 @@ internal fun WifiPanel(store: SettingsStore) {
         Column(Modifier.selectableGroup()) {
             ChoiceRow("Не запускать", auto == null) { idle(null) }
             for (mode in listOf(Mode.MANUAL, Mode.AUTO)) {
-                ChoiceRow(if (mode == Mode.MANUAL) "Запускать Прямой" else "Запускать Авто", auto == mode) {
+                ChoiceRow(if (mode == Mode.MANUAL) "Запускать Direct" else "Запускать Auto", auto == mode) {
                     if (mode != auto) {
                         destination = mode
                         permission(false)
@@ -256,9 +256,9 @@ internal fun WifiPanel(store: SettingsStore) {
         if (auto != null || policy.target != null) {
             if (auto == Mode.MANUAL || policy == VkWifi.MANUAL) {
                 val node = groups.flatMap { it.nodes }.find { it.key == selected }
-                Details(node?.let { "Прямой: ${it.title}" } ?: stringResource(R.string.manual_empty))
+                Details(node?.let { "Direct: ${it.title}" } ?: stringResource(R.string.manual_empty))
             }
-            if (groups.isEmpty()) Details("Добавьте сервер в Прямом или Авто.")
+            if (groups.isEmpty()) Details("Добавьте сервер в Direct или Auto.")
             Details(stringResource(R.string.dx_monitor))
         }
         if (gap) TextButton(onClick = {

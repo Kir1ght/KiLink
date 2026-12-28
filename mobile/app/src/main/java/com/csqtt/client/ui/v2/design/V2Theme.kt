@@ -15,6 +15,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.csqtt.client.ui.v2.components.LocalConnectionMotion
+import com.csqtt.client.ui.v2.components.rememberConnectionMotion
+import com.csqtt.client.ui.v2.components.sessionConfirmed
 
 private val LocalAppearance = staticCompositionLocalOf { Appearance() }
 private val LocalColors = staticCompositionLocalOf { resolveColors(Appearance(), false) }
@@ -32,21 +35,25 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
-internal fun Context.themeColors(choice: Appearance, systemDark: Boolean): V2Colors {
+internal fun Context.themeColors(choice: Appearance, systemDark: Boolean, progress: Float = 0f): V2Colors {
     val dynamic = if (choice.palette == Palette.MONET && Build.VERSION.SDK_INT >= 31) {
         runCatching {
             if (choice.mode.dark(systemDark)) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
         }.getOrNull()
     } else null
-    return resolveColors(choice, systemDark, dynamic)
+    return resolveColors(choice, systemDark, dynamic, progress)
 }
 
 @Composable
-fun CsqttV2Theme(choice: Appearance = Appearance(), content: @Composable () -> Unit) {
+fun CsqttV2Theme(choice: Appearance = Appearance(), connected: Boolean? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val systemDark = isSystemInDarkTheme()
-    val colors = remember(context, config, choice, systemDark) { context.themeColors(choice, systemDark) }
+    val motion = if (choice.palette == Palette.KIRI) rememberConnectionMotion(connected ?: sessionConfirmed()) else null
+    val frame = motion?.frame ?: 0
+    val colors = remember(context, config, choice, systemDark, frame) {
+        context.themeColors(choice, systemDark, frame / 24f)
+    }
     val tokens = remember(choice, colors) { SurfaceTokens(choice, colors) }
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -64,6 +71,7 @@ fun CsqttV2Theme(choice: Appearance = Appearance(), content: @Composable () -> U
         }
     }
     CompositionLocalProvider(
+        LocalConnectionMotion provides motion,
         LocalAppearance provides choice, LocalColors provides colors, LocalSurfaces provides tokens,
         LocalContentColor provides colors.textPrimary,
     ) {

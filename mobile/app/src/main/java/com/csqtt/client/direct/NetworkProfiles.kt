@@ -19,7 +19,7 @@ import androidx.core.content.ContextCompat
 
 internal enum class NetworkRule(val title: String) {
     DEFAULT("Общие настройки"), BLOCK("Только вручную"),
-    AUTO("Xray · Авто"), MANUAL("Xray · Прямой");
+    AUTO("Xray · Auto"), MANUAL("Xray · Direct");
 
     fun idleTarget(fallback: Mode?): Mode? = when (this) {
         DEFAULT -> fallback

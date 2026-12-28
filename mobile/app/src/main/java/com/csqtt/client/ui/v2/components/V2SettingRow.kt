@@ -23,8 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -229,17 +229,15 @@ fun V2DropdownPill(
             }
         }
 
-        DropdownMenu(
+        ChoiceMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = V2Shapes.Card,
-            containerColor = colors.surfaceElevated,
-            tonalElevation = 0.dp,
-            shadowElevation = V2Theme.surfaces.elevation,
-            border = V2Theme.surfaces.border,
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
+                    leadingIcon = if (option == value) {
+                        { Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) }
+                    } else null,
                     text = {
                         Text(
                             option,

@@ -32,7 +32,7 @@ internal data class TunnelPhases(val direct: Stage, val vk: VkPhase) {
             Stage.BLOCKED -> "блокировка"
             Stage.FAILED -> "ошибка"
         }
-        return "Прямой/Авто: $label · VK: ${vk.label}"
+        return "Direct/Auto: $label · VK: ${vk.label}"
     }
 }
 

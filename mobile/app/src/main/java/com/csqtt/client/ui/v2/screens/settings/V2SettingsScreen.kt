@@ -386,13 +386,13 @@ fun V2SettingsScreen(
             )
             val rootAllowed by com.csqtt.client.root.RootAccess.enabled.collectAsStateWithLifecycle()
             if (help) for ((title,body) in listOf(
-                "Режимы" to "Вкладка меняет только просмотр. VK использует звонки. Прямой подключает выбранный сервер, Авто ищет быстрый и проверяет соединение.",
+                "Режимы" to "Вкладка меняет только просмотр. VK использует звонки. Direct подключает выбранный сервер, Auto ищет быстрый и проверяет соединение.",
                 "VPN" to "Android VPN требует разрешения. В VK индикатор ждёт подтверждения TCP через туннель. При простое он гаснет.",
                 "Авто на Wi-Fi" to "Для отключённого туннеля и работающего VK выбираются разные действия. Ручная остановка отменяет возврат. Между VPN возможен прямой трафик.",
                 "Правила трафика" to "«Простой» — выбор приложений для всех режимов. «Обычные» — списки для VK. Серверные правила VK имеют приоритет.",
                 "Kill Switch" to "При обрыве Xray удерживает VPN до восстановления. «Отключить VPN» сразу возвращает обычную сеть. Строгий режим исключает прямые маршруты и охватывает все приложения, кроме KiLink. Защита действует, пока работает VPN-служба.",
                 "Сеть" to "Оценка Android может не учитывать доступ к VK. Поэтому KiLink проверяет доступность API отдельно.",
-                "Подписки" to "Добавьте ссылку или профиль в Прямом или Авто. Ссылка может содержать секрет. Обновляйте списки только из доверенных источников.",
+                "Подписки" to "Добавьте ссылку или профиль в Direct или Auto. Ссылка может содержать секрет. Обновляйте списки только из доверенных источников.",
                 "Сервер" to "Встроенная HTTPS-панель CSQTT управляет сервером. Для VPN вход в неё не нужен. Проверка по SSH и сохранённые в KiLink данные показываются отдельно.",
                 "Фоновая работа" to "Для автоматики нужна работа службы в фоне. Принудительная остановка прерывает наблюдение."
             )) {
@@ -411,7 +411,7 @@ fun V2SettingsScreen(
                 Icons.Rounded.Palette, group == "appearance", { expand("appearance") }) {
                 AppearancePanel(look) { change -> scope.launch { settingsStore.updateAppearance(change) } }
             }
-            SettingsGroup("Плитки в шторке", "Через ВК, Прямой и Авто", Icons.Rounded.GridView,
+            SettingsGroup("Плитки в шторке", "VK Calls, Direct и Auto", Icons.Rounded.GridView,
                 group == "tiles", { expand("tiles") }) {
                 com.csqtt.client.direct.TileSettings()
             }
@@ -455,7 +455,7 @@ fun V2SettingsScreen(
                 group == "releases", { expand("releases") }) {
                 com.csqtt.client.direct.ReleasePanel()
             }
-            SettingsGroup("Дополнительно", "DNS, MTU, две сети и раздача", Icons.Rounded.Tune,
+            SettingsGroup("Дополнительно", "DNS, MTU, Handover и Dual Network", Icons.Rounded.Tune,
                 group == "links", { expand("links") }) {
                 com.csqtt.client.direct.LinkOptionsPanel()
                 com.csqtt.client.direct.UplinkPanel()
@@ -781,7 +781,7 @@ fun V2SettingsScreen(
 
             // Транспорт
             V2DropdownSetting(
-                title = "Транспорт",
+                title = "Transport",
                 value = if (turnTransport == CsqttConstants.Tunnel.TURN_TRANSPORT_TCP_TLS) "TCP" else "UDP",
                 options = listOf("UDP", "TCP"),
                 onTitleInfo = { showTurnTransportGeneralDialog = true },

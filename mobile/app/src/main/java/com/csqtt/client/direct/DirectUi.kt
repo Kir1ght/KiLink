@@ -2,6 +2,8 @@
 package com.csqtt.client.direct
 
 import com.csqtt.client.ui.v2.design.V2Shapes
+import com.csqtt.client.ui.v2.components.ChoiceMenu
+import com.csqtt.client.ui.v2.components.ChoiceList
 import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ClipboardManager
@@ -11,7 +13,6 @@ import android.graphics.drawable.Icon as NativeIcon
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -104,27 +105,30 @@ internal fun ModeBar() {
     val modes = layout.order.filter { it !in layout.hidden || it == current || it == active }
     if (layout.compact && modes.size > 1) {
         var menu by remember { mutableStateOf(false) }
-        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Surface(onClick = { menu = !menu },color = colors.surfaceContainerHigh,shape = CircleShape) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            val width = maxWidth
+            Surface(onClick = { menu = !menu },color = colors.surfaceContainerHigh,shape = V2Shapes.Card,
+                border = com.csqtt.client.ui.v2.design.V2Theme.surfaces.border) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Details("Режим")
                     Spacer(Modifier.weight(1f))
-                    Text((if (current == active) "• " else "") + label(current.label),fontWeight = FontWeight.SemiBold)
-                    Icon(Icons.Rounded.KeyboardArrowDown,"Выбрать режим")
+                    Text(label(current.label),color = colors.primary,fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(6.dp))
+                    Icon(if (menu) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        "Выбрать режим", tint = colors.primary)
                 }
             }
-            DropdownMenu(expanded = menu,onDismissRequest = { menu = false }) {
-                modes.forEach { mode ->
-                    Row(Modifier.widthIn(min = 208.dp).heightIn(min = 48.dp)
-                        .selectable(current == mode,role = Role.RadioButton) {
-                            menu = false
-                            Direct.changeMode(mode)
-                        }.padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(current == mode,null)
-                        Spacer(Modifier.width(10.dp))
-                        Text((if (mode == active) "• " else "") + label(mode.label))
+            ChoiceMenu(menu, { menu = false }, Modifier.width(width)) {
+                ChoiceList(modes, current, { label(it.label) }, icon = {
+                    when (it) {
+                        Mode.VK -> Icons.Rounded.Call
+                        Mode.AUTO -> Icons.Rounded.Speed
+                        Mode.MANUAL -> Icons.Rounded.Language
                     }
+                }, active = active) { mode ->
+                    menu = false
+                    Direct.changeMode(mode)
                 }
             }
         }
@@ -136,7 +140,7 @@ internal fun ModeBar() {
         Row(Modifier.selectableGroup().padding(4.dp)) {
             for (mode in modes) {
                 val on = current == mode
-                val fill by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHigh)
+                val fill = if (on) colors.primary else colors.surfaceContainerHigh
                 Surface(color = fill, shape = CircleShape, modifier = Modifier.weight(1f)) {
                     Box(Modifier.heightIn(min = 48.dp).selectable(on,role = Role.RadioButton) {
                         if (!on) Direct.changeMode(mode)
@@ -245,7 +249,7 @@ internal fun DirectPanel(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val online = directConfirmed(status.stage,requested)
         KiriConnectionCard(
-            route = if (mode == Mode.AUTO) "АВТОВЫБОР СЕРВЕРА" else "ПРЯМОЙ VPN",
+            route = if (mode == Mode.AUTO) "XRAY · AUTO" else "XRAY · DIRECT",
             state = if (requested) label(R.string.dx_start) else label(status.caption),
             detail = if (status.active && !online) "Отключить VPN — вернуть обычную сеть" else label(if (mode == Mode.AUTO) R.string.dx_auto_hint else R.string.dx_manual_hint),
             action = when {

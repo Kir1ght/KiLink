@@ -28,7 +28,7 @@ internal data class SecuritySnapshot(
         if (phases.direct == Stage.FAILED || phases.direct == Stage.BLOCKED)
             appendLine("Проверьте подключение к сети и попробуйте другой сервер.")
         appendLine("Функции root: ${flag(rootAllowed)}")
-        appendLine("Прямой/Авто · строгая защита: ${flag(strict)}")
+        appendLine("Direct/Auto · строгая защита: ${flag(strict)}")
         appendLine("Переход между VK и Xray с разрывом разрешён: ${flag(gap && !strict)}")
         if (!strict && gap) appendLine("Разрешение можно отозвать в разделе Wi-Fi.")
         append("При обрыве Xray служба удерживает VPN для подключённых приложений. «Отключить VPN» возвращает обычную сеть.")

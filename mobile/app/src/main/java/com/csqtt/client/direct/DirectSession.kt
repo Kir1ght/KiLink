@@ -142,7 +142,7 @@ internal class DirectSession(private val service: TunVpnService) {
     // Whitelist only bounded app-generated metadata. Never log the JSON, subscription URL, profile
     // title, IP, credentials, raw core stderr, or destination names.
     private fun record(stage: Stage, node: Node? = null, ms: Int? = null) {
-        val mode = if (fast) "АВТО" else "ПРЯМОЙ"
+        val mode = if (fast) "AUTO" else "DIRECT"
         val proto = node?.protocol?.lowercase()?.takeIf { it in setOf("vless","vmess","trojan","shadowsocks","socks","http","hysteria") }
         val details = listOfNotNull(proto, ms?.takeIf { it >= 0 }?.let { "$it мс" }).joinToString(" · ")
         val line = "[$mode] " + service.getString(Status(stage).caption) + if (details.isEmpty()) "" else " · $details"
@@ -344,8 +344,8 @@ internal class DirectSession(private val service: TunVpnService) {
             if (incident && Recovery.level() != null) {
                 Recovery.record(context,when {
                     recovered -> "Xray: подключён резервный сервер"
-                    auto -> "Авто: туннель снова отвечает"
-                    else -> "Прямой: выбранный сервер снова отвечает"
+                    auto -> "Auto: туннель снова отвечает"
+                    else -> "Direct: выбранный сервер снова отвечает"
                 })
             }
             val silence = SilenceDetector()
@@ -461,7 +461,7 @@ internal class DirectSession(private val service: TunVpnService) {
     @Synchronized private fun heartbeat(ms: Int?) {
         if (closed || Direct.status.value.stage != Stage.ONLINE) return
         if (fast) Direct.status.value = Direct.status.value.copy(delay = ms)
-        val mode = if (fast) "АВТО" else "ПРЯМОЙ"
+        val mode = if (fast) "AUTO" else "DIRECT"
         val volume = startBytes?.let { base -> runCatching { IoPoint.now().since(base) }.getOrNull() }
         val suffix = volume?.let { " · UID приложения: $it" } ?: ""
         // Coalesced as one rolling stats row; no extra traffic just for diagnostics.

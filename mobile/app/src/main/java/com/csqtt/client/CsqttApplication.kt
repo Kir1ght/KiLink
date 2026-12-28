@@ -25,10 +25,6 @@ class CsqttApplication : Application() {
                 widgetAppearance = choice
                 VpnWidgetProvider.updateAllWidgets(this@CsqttApplication)
                 com.csqtt.client.direct.ModeWidgetProvider.repaint(this@CsqttApplication)
-                runCatching {
-                    contentResolver.notifyChange(android.net.Uri.parse(
-                        "content://$packageName.sharestate/appearance"), null)
-                }
             }
         }
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {

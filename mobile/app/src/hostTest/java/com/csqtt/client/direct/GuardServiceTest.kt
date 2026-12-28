@@ -60,19 +60,31 @@ class GuardServiceTest {
     }
 
     @Test fun updateRequiresOfficialUrlAndDigest() {
-        val name = "KiLink-2.5.0-250-arm64-RELEASE.apk"
+        val name = "KiLink-2.5.1-251-arm64-RELEASE.apk"
         val item = org.json.JSONObject().put("name",name).put("size",40_000_000)
             .put("digest","sha256:" + "f".repeat(64))
-            .put("browser_download_url","https://github.com/Kir1ght/KiLink-Releases/releases/download/v2.5.0/$name")
-        val data = org.json.JSONObject().put("tag_name","v2.5.0").put("draft",false)
+            .put("browser_download_url","https://github.com/Kir1ght/KiLink-Releases/releases/download/v2.5.1/$name")
+        val data = org.json.JSONObject().put("tag_name","v2.5.1").put("draft",false)
             .put("prerelease",false).put("assets",org.json.JSONArray().put(item))
-        assertEquals(250,releaseFrom(data).code)
+        assertEquals(251,releaseFrom(data).code)
         item.put("browser_download_url","https://example.org/$name")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
         item.put("digest","invalid")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
     }
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+
+    @Test fun obsoleteSharingConsentIsRemovedWithoutStoppingTheTunnel() {
+        val prefs = Direct.prefs
+        prefs.edit().putBoolean("active", true).putBoolean("share_enabled", true).apply()
+        try {
+            clearLegacyTunnelState(app)
+            assertFalse(prefs.contains("share_enabled"))
+            assertTrue(prefs.getBoolean("active", false))
+        } finally {
+            prefs.edit().remove("active").apply()
+        }
+    }
 
     @Test fun oldPauseDoesNotRestartAndStrictPreferenceSurvives() {
         val prefs = Direct.prefs

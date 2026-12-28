@@ -29,7 +29,7 @@ private fun Color.readableOn(base: Color, target: Color): Color {
 data class TagColors(val background: Color, val text: Color, val border: Color)
 
 @Immutable
-class V2Colors internal constructor(val scheme: ColorScheme, val dark: Boolean) {
+class V2Colors internal constructor(val scheme: ColorScheme, val dark: Boolean, val chroma: Float) {
     val canvas = scheme.background
     val surface = scheme.surface
     val surfaceElevated = scheme.surfaceContainerHigh
@@ -40,8 +40,8 @@ class V2Colors internal constructor(val scheme: ColorScheme, val dark: Boolean) 
     val accentSoft = scheme.primaryContainer
     val textPrimary = scheme.onSurface
     val textSecondary = scheme.onSurfaceVariant
-    val success = if (dark) Color(0xFF98DDBB) else Color(0xFF145D45)
-    val warning = if (dark) Color(0xFFF4C486) else Color(0xFF764400)
+    val success = (if (dark) Color(0xFF98DDBB) else Color(0xFF145D45)).saturation(chroma)
+    val warning = (if (dark) Color(0xFFF4C486) else Color(0xFF764400)).saturation(chroma)
     val error = scheme.error
     val scrim = Color.Black.copy(alpha = .59f)
     val imageBackdrop = Color.Black
@@ -56,10 +56,18 @@ class V2Colors internal constructor(val scheme: ColorScheme, val dark: Boolean) 
     val infoTag = tag(accent)
     val warningTag = tag(warning)
 
-    fun logInk(rgb: Int): Color = Color(rgb or 0xff000000.toInt()).readableOn(surface, textPrimary)
+    fun logInk(rgb: Int): Color = Color(rgb or 0xff000000.toInt()).saturation(chroma).readableOn(surface, textPrimary)
 }
 
-internal fun resolveColors(choice: Appearance, systemDark: Boolean, dynamic: ColorScheme? = null): V2Colors {
+// Match the portrait's saturation without changing alpha or the geometry of surfaces.
+private fun Color.saturation(amount: Float): Color {
+    if (amount == 1f) return this
+    val gray = red * .213f + green * .715f + blue * .072f
+    return Color(gray + (red-gray)*amount, gray + (green-gray)*amount, gray + (blue-gray)*amount, alpha)
+}
+
+internal fun resolveColors(choice: Appearance, systemDark: Boolean, dynamic: ColorScheme? = null, progress: Float = 0f): V2Colors {
+    val chroma = if (choice.palette == Palette.KIRI) progress.coerceIn(0f,1f) else 1f
     val dark = choice.mode.dark(systemDark)
     val oled = choice.mode == Brightness.AMOLED
     val minimal = choice.style == SurfaceStyle.SOFT
@@ -67,18 +75,18 @@ internal fun resolveColors(choice: Appearance, systemDark: Boolean, dynamic: Col
     val monet = dynamic?.takeIf { choice.palette == Palette.MONET && it.primary.alpha == 1f }
     val palette = if (choice.palette == Palette.MONET) Palette.LILAC else choice.palette
     val base = monet ?: if (dark) darkColorScheme() else lightColorScheme()
-    val ink = if (dark) Color.White else Color(0xFF101016)
-    val inverse = if (dark) Color(0xFF101016) else Color.White
+    val ink = if (dark) Color.White else Color(0xFF101016).saturation(chroma)
+    val inverse = if (dark) Color(0xFF101016).saturation(chroma) else Color.White
     val well = if (dark) Color(0xFF3B3941) else Color(0xFFE0DFE5)
-    val accent = (monet?.primary ?: if (dark) palette.dark else palette.light).readableOn(well, ink)
+    val accent = (monet?.primary ?: if (dark) palette.dark else palette.light).saturation(chroma).readableOn(well, ink)
     val canvas = when {
         oled -> Color.Black
         !dark -> Color.White
-        else -> Color(0xFF101014)
+        else -> Color(0xFF101014).saturation(chroma)
     }
     fun level(amoled: Long, night: Long, day: Long, tint: Float): Color {
-        if (oled) return Color(amoled)
-        val neutral = Color(if (dark) night else day)
+        if (oled) return Color(amoled).saturation(chroma)
+        val neutral = Color(if (dark) night else day).saturation(chroma)
         return if (minimal) neutral else lerp(neutral, accent, tint)
     }
     val low = level(0xFF0B0B0D, 0xFF19191D, 0xFFFBFBFC, .016f)
@@ -86,9 +94,9 @@ internal fun resolveColors(choice: Appearance, systemDark: Boolean, dynamic: Col
     val high = level(0xFF121216, 0xFF27272C, 0xFFF1F1F4, .035f)
     val field = level(0xFF141418, 0xFF303035, 0xFFEDEDF1, .04f)
     val soft = lerp(low, accent, if (dark) .13f else .095f)
-    val secondary = (if (dark) Color(0xFFC1C0C9) else Color(0xFF51515C)).readableOn(well, ink)
-    val content = if (glass) ink else if (dark) Color(0xFFF6F5FA) else Color(0xFF1A1921)
-    val error = if (dark) Color(0xFFFFB5B4) else Color(0xFF942235)
+    val secondary = (if (dark) Color(0xFFC1C0C9) else Color(0xFF51515C)).saturation(chroma).readableOn(well, ink)
+    val content = if (glass) ink else (if (dark) Color(0xFFF6F5FA) else Color(0xFF1A1921)).saturation(chroma)
+    val error = (if (dark) Color(0xFFFFB5B4) else Color(0xFF942235)).saturation(chroma)
     return V2Colors(base.copy(
         background = canvas, onBackground = content, surface = low, onSurface = content,
         surfaceContainerLowest = canvas, surfaceContainerLow = low, surfaceContainer = mid,
@@ -101,6 +109,6 @@ internal fun resolveColors(choice: Appearance, systemDark: Boolean, dynamic: Col
         tertiaryContainer = soft, onTertiaryContainer = content, error = error, onError = inverse,
         errorContainer = lerp(low, error, .09f), onErrorContainer = error,
         outline = secondary, outlineVariant = lerp(low, ink, if (oled) .19f else .16f),
-        inverseSurface = ink, inverseOnSurface = inverse,
-    ), dark)
+        inverseSurface = ink, inverseOnSurface = inverse, inversePrimary = inverse,
+    ), dark, chroma)
 }

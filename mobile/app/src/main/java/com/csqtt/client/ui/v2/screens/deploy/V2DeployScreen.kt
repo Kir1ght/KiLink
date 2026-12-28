@@ -59,7 +59,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.csqtt.client.ui.v2.components.ChoiceMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -1328,15 +1328,10 @@ fun V2DeployScreen(
                             contentDescription = "Серверы",
                             onClick = { showServerMenu = true },
                         )
-                        DropdownMenu(
+                        ChoiceMenu(
                             expanded = showServerMenu,
                             onDismissRequest = { showServerMenu = false },
                             modifier = Modifier.widthIn(min = 280.dp, max = 320.dp),
-                            shape = V2Shapes.Card,
-                            containerColor = colors.surfaceElevated,
-                            tonalElevation = 0.dp,
-                            shadowElevation = V2Theme.surfaces.elevation,
-                            border = V2Theme.surfaces.border,
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1572,15 +1567,10 @@ fun V2DeployScreen(
                                                 }
                                             }
 
-                                            DropdownMenu(
+                                            ChoiceMenu(
                                                 expanded = showActionsMenu,
                                                 onDismissRequest = { showActionsMenu = false },
                                                 modifier = Modifier.widthIn(min = 280.dp, max = 320.dp),
-                                                shape = V2Shapes.Card,
-                                                containerColor = colors.surfaceElevated,
-                                                tonalElevation = 0.dp,
-                                                shadowElevation = V2Theme.surfaces.elevation,
-                                                border = V2Theme.surfaces.border,
                                             ) {
                                                 Column(
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),

@@ -388,7 +388,7 @@ fun V2ConnectionScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     KiriConnectionCard(
-                        route = "VK-ТУННЕЛЬ",
+                        route = "VK CALLS",
                         state = when {
                             (isStarting && networkHint.isNotEmpty()) || (awaitingReady && waitingForNetwork) -> "Восстановление сети"
                             awaitingReady && partial -> "TUN готов"

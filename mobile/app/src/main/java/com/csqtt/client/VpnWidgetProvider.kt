@@ -14,7 +14,8 @@ import com.csqtt.client.ui.v2.design.themeColors
 internal fun Context.widgetColors() = themeColors(
     (applicationContext as? CsqttApplication)?.widgetAppearance ?: Appearance(),
     resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
-        android.content.res.Configuration.UI_MODE_NIGHT_YES
+        android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    progress = if (com.csqtt.client.ui.v2.components.confirmedSnapshot()) 1f else 0f
 )
 
 class VpnWidgetProvider : AppWidgetProvider() {

@@ -57,7 +57,7 @@ private fun AutoEditor(nodes: List<Node>, saved: AutoPolicy, close: () -> Unit) 
     }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Автовыбор", style = MaterialTheme.typography.titleMedium)
+            Text("Auto", style = MaterialTheme.typography.titleMedium)
             Details("Проверка примерно каждые 15 с. Ищем замену только после двух медленных замеров TCP подряд.")
             Milliseconds("Искать замену от, мс",slow) { slow = it }
             Milliseconds("Новый сервер до, мс",target) { target = it }
@@ -69,7 +69,7 @@ private fun AutoEditor(nodes: List<Node>, saved: AutoPolicy, close: () -> Unit) 
             ChoiceRow("Только выбранные · $count",!all) { choosing = true }
             if (!all) TextButton(onClick = { choosing = true }) { Text("Изменить список") }
             if (!all && status.node?.let { it.key !in keys } == true && backend == Mode.AUTO)
-                Details("Текущий сервер исключён. После сохранения Авто переподключится.")
+                Details("Текущий сервер исключён. После сохранения Auto переподключится.")
             Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = close) { Text("Отмена") }
                 Button(enabled = valid && (all || count > 0), onClick = {
@@ -102,7 +102,7 @@ private fun ServerChecklist(nodes: List<Node>, saved: Set<String>, done: (Set<St
     ModalBottomSheet(onDismissRequest = { done(null) },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).imePadding().padding(horizontal = 18.dp)) {
-            Text("Серверы Авто · $count",style = MaterialTheme.typography.titleLarge)
+            Text("Серверы Auto · $count",style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(query,{ query = it.take(100) },singleLine = true,
                 modifier = Modifier.fillMaxWidth(),label = { Text("Имя или адрес") })
             Row {

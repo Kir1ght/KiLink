@@ -49,7 +49,7 @@ internal fun SubscriptionPanel() {
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Details(message)
-        if (feeds.isEmpty()) Details("Добавьте HTTPS-ссылку. Локальные профили доступны в разделе «Прямой».")
+        if (feeds.isEmpty()) Details("Добавьте HTTPS-ссылку. Локальные профили доступны в разделе «Direct».")
         else {
             FeedSwitch("Автообновление при запуске",updates,!busy) {
                 Direct.autoUpdate.value = it

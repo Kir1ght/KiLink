@@ -46,7 +46,7 @@ class SettingsRenderTest {
                 val appearance = store.appearance.collectAsState(original).value
                 CsqttV2Theme(appearance) {
                     Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
-                        V2SettingsScreen(store, "2.5.0", {}, {})
+                        V2SettingsScreen(store, "2.5.1", {}, {})
                     }
                 }
             }
@@ -56,18 +56,18 @@ class SettingsRenderTest {
                 compose.waitForIdle()
             }
             compose.onNodeWithText("Внешний вид").performScrollTo().performClick()
-            pick("Яркость", "Светлая")
-            pick("Палитра", "Шалфей")
+            pick("Яркость", "Light")
+            pick("Палитра", "Sage")
             pick("Поверхности", "Soft Minimal")
-            compose.waitUntil(5000) { compose.onAllNodesWithText("Светлая · Шалфей · Soft Minimal").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Light · Sage · Soft Minimal").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Пример").performScrollTo()
-            frame("theme-day","Пример", "Палитра", "Шалфей")
+            frame("theme-day","Пример", "Палитра", "Sage")
             pick("Яркость", "AMOLED")
-            pick("Палитра", "Роза")
+            pick("Палитра", "Rose")
             pick("Поверхности", "Liquid Glass")
-            compose.waitUntil(5000) { compose.onAllNodesWithText("AMOLED · Роза · Liquid Glass").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5000) { compose.onAllNodesWithText("AMOLED · Rose · Liquid Glass").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Пример").performScrollTo()
-            frame("theme-oled","Пример", "Палитра", "Роза")
+            frame("theme-oled","Пример", "Палитра", "Rose")
             val expected = Appearance(Brightness.AMOLED, Palette.ROSE, SurfaceStyle.GLASS)
             compose.waitUntil(5000) { runBlocking { SettingsStore(context).appearance.first() } == expected }
         } finally {
@@ -82,8 +82,8 @@ class SettingsRenderTest {
             val store = remember { SettingsStore(context) }
             CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
-                    if (routing) V2RoutingScreen(store, "2.5.0", {})
-                    else V2SettingsScreen(store, "2.5.0", {}, {})
+                    if (routing) V2RoutingScreen(store, "2.5.1", {})
+                    else V2SettingsScreen(store, "2.5.1", {}, {})
                 }
             }
         }
@@ -100,8 +100,8 @@ class SettingsRenderTest {
             File(dir, "$name.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         }
         for (label in labels) {
-            // The home panel precedes the unrelated "Авто" dropdowns in VK settings.
-            val node = if (name == "settings-home" && label == "Авто")
+            // The home panel precedes the unrelated "Auto" dropdowns in VK settings.
+            val node = if (name == "settings-home" && label == "Auto")
                 compose.onAllNodesWithText(label, useUnmergedTree = true)[0]
             else compose.onNodeWithText(label, useUnmergedTree = true)
             val bounds = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -126,10 +126,10 @@ class SettingsRenderTest {
         frame("settings-more", "Режим root", "Безопасность", "Дополнительно")
         compose.onNodeWithText("Главный экран").performScrollTo()
         compose.onNodeWithText("Главный экран").performClick()
-        frame("settings-home", "Один переключатель", "Начинать с первого режима", "Через VK", "Прямой", "Авто")
+        frame("settings-home", "Один переключатель", "Начинать с первого режима", "VK Calls", "Direct", "Auto")
         compose.onNodeWithText("Wi-Fi").performScrollTo().performClick()
-        compose.onNodeWithText("Перейти на Авто").performScrollTo()
-        frame("settings-wifi", "Запускать Прямой", "Запускать Авто", "Оставить VK", "Пауза VK", "Перейти на Прямой", "Перейти на Авто")
+        compose.onNodeWithText("Перейти на Auto").performScrollTo()
+        frame("settings-wifi", "Запускать Direct", "Запускать Auto", "Оставить VK", "Пауза VK", "Перейти на Direct", "Перейти на Auto")
     }
 
     @Test fun releaseAndBackupPanels() {
@@ -145,8 +145,11 @@ class SettingsRenderTest {
         compose.onNodeWithText("Стабильность").performScrollTo().performClick()
         compose.onNodeWithText("Восстановление зависшего соединения").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Безопасность").performScrollTo().performClick()
-        compose.onNodeWithText("Проверить маршрут в KiLink Share").performScrollTo()
-        frame("diagnostics","Проверить маршрут в KiLink Share")
+        compose.onNodeWithText("Проверить подключение").performScrollTo().assertIsNotEnabled()
+        frame("diagnostics","Охват VPN и адрес выхода")
+        compose.onNodeWithText("Дополнительно").performScrollTo().performClick()
+        compose.onNodeWithText("Dual Network").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("раздач", substring = true, ignoreCase = true).assertDoesNotExist()
     }
 
     @Test fun independentStartupSettings() {
@@ -154,10 +157,10 @@ class SettingsRenderTest {
         compose.onNodeWithText("Автозапуск").performScrollTo().performClick()
         compose.onNodeWithText("При открытии KiLink").performScrollTo().assertIsOff().performClick()
         compose.onNodeWithText("После перезагрузки").assertIsOff()
-        compose.onNodeWithText("Прямой").performScrollTo().performClick()
+        compose.onNodeWithText("Direct").performScrollTo().performClick()
         compose.onNodeWithText("Только мобильная сеть").performScrollTo().performClick()
         compose.onNodeWithText("Конкретная сеть Wi-Fi").performScrollTo()
-        frame("startup", "Через VK", "Прямой", "Любая сеть Wi-Fi", "Только мобильная сеть")
+        frame("startup", "VK Calls", "Direct", "Любая сеть Wi-Fi", "Только мобильная сеть")
         assertTrue(StartupRule.read(StartupEvent.OPEN) == StartupRule(true,Mode.MANUAL,StartupNetwork.MOBILE))
     }
 

@@ -35,7 +35,7 @@ class ConnectionFaceUiTest {
         lateinit var hostView: android.view.View
         compose.setContent {
             hostView = androidx.compose.ui.platform.LocalView.current
-            CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
+            CsqttV2Theme(Appearance(mode = Brightness.DARK), connected = confirmed.value) {
                 KiriConnectionCard("VK", "test", "", "", confirmed.value, false, true) { confirmed.value = !confirmed.value }
             }
         }
@@ -97,7 +97,7 @@ class ConnectionFaceUiTest {
         assertTrue("neutral face: $idle",idle.first < 0.1 && idle.second < 140)
         assertTrue("halfway: $middle; final: $success",
             middle.first > 2 && middle.first < success.first * 0.8 && middle.second in idle.second+1 until success.second)
-        assertTrue("connected: $success",success.first > 10 && success.second >= 245)
+        assertTrue("connected: $success",success.first > 10 && success.second >= 195)
         assertEquals(success,held)
         assertEquals(idle,lost)
         // Manual OFF, unlike a connection failure, reverses the same artwork and border.
@@ -115,10 +115,44 @@ class ConnectionFaceUiTest {
         assertEquals(idle, disconnected)
     }
 
+    @Test fun compactMenuShowsAllModesAndMarksTheRunningOne() {
+        val oldLayout = Direct.home.value
+        val oldMode = Direct.mode.value
+        val oldBackend = Direct.backend.value
+        val oldStatus = Direct.status.value
+        try {
+            Direct.home.value = HomeLayout(compact = true)
+            Direct.mode.value = Mode.AUTO
+            Direct.backend.value = Mode.AUTO
+            Direct.status.value = Status(Stage.ONLINE)
+            compose.setContent {
+                CsqttV2Theme(Appearance(Brightness.DARK), connected = true) { ModeBar() }
+            }
+            compose.onNodeWithContentDescription("Выбрать режим").performClick()
+            compose.onNodeWithText("Активен").assertIsSelected().assertIsDisplayed()
+            compose.onNodeWithText("VK Calls").assertIsNotSelected()
+            compose.onNodeWithText("Direct").assertIsNotSelected()
+            System.getenv("KIRI_FACE_CAPTURES")?.let { folder ->
+                val file = File(folder, "mode-menu.png")
+                file.parentFile?.mkdirs()
+                val image = compose.onNode(isPopup()).captureToImage().asAndroidBitmap()
+                file.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            }
+        } finally {
+            compose.runOnIdle {
+                Direct.home.value = oldLayout
+                Direct.mode.value = oldMode
+                Direct.backend.value = oldBackend
+                Direct.status.value = oldStatus
+            }
+        }
+    }
+
     @Test fun connectionScreenWaitsForTheServiceAndShowsOnlyOneAction() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val oldMode = Direct.mode.value
         val oldStatus = Direct.status.value
+        val oldBackend = Direct.backend.value
         Direct.mode.value = Mode.VK
         compose.setContent {
             val store = remember { SettingsStore(ctx) }
@@ -178,6 +212,7 @@ class ConnectionFaceUiTest {
                 TunnelManager.trafficConfirmed.value = false
                 Direct.status.value = oldStatus
                 Direct.mode.value = oldMode
+                Direct.backend.value = oldBackend
             }
         }
     }

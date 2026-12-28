@@ -1,4 +1,4 @@
-# Сборка KiLink 2.5.0
+# Сборка KiLink
 
 Для Arch Linux x86_64 перейдите в `linux/`, выполните `bash test-isolated.sh` и `makepkg` от обычного пользователя. Для тестов требуется `bubblewrap`: он изолирует сеть и сокет управления службой. См. [инструкцию](linux/README.md). До публикации проверьте файлы `.BUILDINFO`, `.PKGINFO` и строки бинарника на наличие локальных путей и данных сборщика.
 
@@ -9,7 +9,7 @@
 ```bash
 sha256sum -c SHA256SUMS
 cd mobile
-bash gradlew -Pcsqtt.abis=arm64-v8a :app:assembleDebug :share:assembleDebug
+bash gradlew -Pcsqtt.abis=arm64-v8a :app:assembleDebug
 ```
 
 Для разработки используйте эмулятор или отдельное устройство. Отладочную сборку нельзя установить поверх подписанной версии с другим ключом.
@@ -22,12 +22,12 @@ bash gradlew -Pcsqtt.abis=arm64-v8a :app:assembleDebug :share:assembleDebug
 export KILINK_TRAFFIC_QA="$PWD/build/qa/xray"
 export KIRI_FACE_CAPTURES="$PWD/build/qa/screens"
 bash gradlew --no-build-cache -Pcsqtt.abis=arm64-v8a -ProotUiTests=true \
-  :app:testDebugUnitTest :share:testDebugUnitTest :app:lintDebug :share:lintDebug
+  :app:testDebugUnitTest :app:lintDebug
 cargo test --locked --manifest-path rust-client/Cargo.toml -- --test-threads=3
 python3 -B ../deploy/test_deploy.py
 ```
 
-Проверьте итоги в `{app,share}/build/reports/lint-results-debug.txt`. При повторном запуске для создания снимков и тестовых конфигураций добавьте `--rerun-tasks`. Для локальной проверки подписок нужен исполняемый файл Xray для Linux (в выпуске использован 26.12.22):
+Проверьте итоги в `app/build/reports/lint-results-debug.txt`. При повторном запуске для создания снимков и тестовых конфигураций добавьте `--rerun-tasks`. Для локальной проверки подписок нужен исполняемый файл Xray для Linux (в выпуске использован 26.12.22):
 
 ```bash
 xray run -test -c "$KILINK_TRAFFIC_QA/strict.json"
@@ -58,12 +58,8 @@ cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/client" app/src/main/jniLibs
 ```bash
 export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
 bash gradlew --no-daemon -Pcsqtt.abis=arm64-v8a \
-  :app:verifyReleaseSigning :app:assembleRelease :share:assembleRelease
-apksigner sign --ks "$KEYSTORE_FILE" --ks-key-alias "$KEY_ALIAS" \
-  --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
-  --out share/build/KiLink-Share.apk share/build/outputs/apk/release/share-release-unsigned.apk
+  :app:verifyReleaseSigning :app:assembleRelease
 bash ../qa/check-release.sh app/build/outputs/apk/release/app-arm64-v8a-release.apk
-apksigner verify --verbose --print-certs share/build/KiLink-Share.apk
 ```
 
-Вторым аргументом `check-release.sh` можно передать APK предыдущего выпуска. Скрипт проверит пакет, подпись и рост версии без установки. SHA-256 сертификата обоих пакетов: `d9d5331e9ed7e84a9ad21be6109fcb27a93537c927807f359e4c1e2dc4d8e694`.
+Вторым аргументом `check-release.sh` можно передать APK предыдущего выпуска. Скрипт проверит пакет, подпись и рост версии без установки. SHA-256 сертификата KiLink: `d9d5331e9ed7e84a9ad21be6109fcb27a93537c927807f359e4c1e2dc4d8e694`.

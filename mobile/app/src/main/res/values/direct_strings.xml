@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="dx_vk">Через VK</string>
-    <string name="dx_direct">Прямой</string>
-    <string name="dx_auto">Авто</string>
+    <string name="dx_vk">VK Calls</string>
+    <string name="dx_direct">Direct</string>
+    <string name="dx_auto">Auto</string>
     <string name="dx_tile">KiLink · Xray</string>
     <string name="dx_watch">Автоматика Wi-Fi</string>
     <string name="dx_watch_info">KiLink следит за сменой сети</string>
@@ -46,7 +46,7 @@
     <string name="dx_measure">Замерить</string>
     <string name="dx_ms">%1$d мс</string>
     <string name="dx_progress">Замер TCP · %1$d из %2$d</string>
-    <string name="dx_auto_hint">Минимальная задержка TCP и проверка HTTPS через VPN</string>
+    <string name="dx_auto_hint">TCP latency и проверка HTTPS через VPN</string>
     <string name="dx_manual_hint">Выбранный сервер · без VK</string>
     <string name="dx_source">%1$d узлов · %2$s</string>
     <string name="dx_reload">Обновить</string>
@@ -54,10 +54,10 @@
     <string name="dx_remove_group">Удалить «%1$s» и его серверы?</string>
     <string name="dx_guard">Kill Switch</string>
     <string name="strict_xray">Строгая защита Xray</string>
-    <string name="strict_hint">Прямой и Авто: все приложения, кроме KiLink, через VPN. Исключения из списка приложений не действуют.</string>
+    <string name="strict_hint">Direct и Auto: все приложения, кроме KiLink, через VPN. Исключения из списка приложений не действуют.</string>
     <string name="strict_busy">Сначала отключите VPN в KiLink</string>
-    <string name="manual_empty">Выберите сервер на вкладке «Прямой»</string>
-    <string name="auto_empty">Проверьте список серверов в настройках Авто</string>
+    <string name="manual_empty">Выберите сервер на вкладке «Direct»</string>
+    <string name="auto_empty">Проверьте список серверов в настройках Auto</string>
     <string name="dx_guard_active">При обрыве VPN удерживает трафик подключённых приложений до восстановления. «Отключить VPN» сразу возвращает обычную сеть.</string>
     <string name="dx_guard_off">Защита при обрыве действует, пока работает VPN-служба. При ручном отключении обычная сеть возвращается сразу.</string>
     <string name="home_compact">Один переключатель</string>

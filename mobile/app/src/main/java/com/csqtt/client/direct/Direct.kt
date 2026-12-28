@@ -67,6 +67,7 @@ internal fun clearLegacyTunnelState(ctx: Context) {
         if (paused) putLong("manual_stop_network", ctx.physical()?.networkHandle ?: -1L)
         remove("paused_tun").remove("hold_after_stop").remove("xray_root").remove("offer_xray_root")
         remove("per_app_enabled").remove("per_app_node").remove("per_app_packages")
+        remove("share_enabled")
     }.apply()
     ctx.getSharedPreferences("network_backend", Context.MODE_PRIVATE).edit().remove("root_tun").apply()
 }
@@ -137,7 +138,7 @@ internal object Direct {
             }
         }
         deviceEvent("app_start","[КЛИЕНТ] Запуск · выбранный режим: " + when (mode.value) {
-            Mode.VK -> "VK"; Mode.MANUAL -> "Прямой"; Mode.AUTO -> "Авто"
+            Mode.VK -> "VK"; Mode.MANUAL -> "Direct"; Mode.AUTO -> "Auto"
         })
         scope.launch {
             catalog.ready.await()
@@ -158,7 +159,7 @@ internal object Direct {
     }
     fun changeMode(value: Mode) {
         if (mode.value != value) deviceEvent("mode", "[РЕЖИМ] " + when(value) {
-            Mode.VK -> "VK"; Mode.MANUAL -> "Прямой"; Mode.AUTO -> "Автовыбор"
+            Mode.VK -> "VK"; Mode.MANUAL -> "Direct"; Mode.AUTO -> "Auto"
         })
         mode.value = value
         prefs.edit().putInt("mode",value.ordinal).apply()
