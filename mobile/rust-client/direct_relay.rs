@@ -716,6 +716,8 @@ impl DirectRelay {
             if dst_addr.port() == 53 {
                 if let Some((host, false, _, _)) = crate::sni::parse_ip_packet_dns(slice)
                     && rules.route(&dst_ip, Some(&host)) == Path::Block { return Path::Block; }
+                // A resolver inside a bypass range must still use the tunnel.
+                if rules.proxy_dns { return Path::Proxy; }
                 return rules.route(&dst_ip, None);
             }
             if protocol == 6 && let Some(host) = crate::sni::request_host(slice) {
@@ -1411,7 +1413,7 @@ mod tests {
 
     #[tokio::test]
     async fn advanced_policy_controls_real_syn_dns_and_udp_packets() {
-        let rules = crate::traffic::Rules::parse(r#"{"global":true,"lan":false,"block":["full:ad.vk.com","ip:198.51.100.1"],"proxy":["full:api.vk.com"],"direct":["domain:vk.com"]}"#).unwrap();
+        let rules = crate::traffic::Rules::parse(r#"{"global":true,"lan":false,"proxy_dns":true,"block":["full:ad.vk.com","ip:198.51.100.1"],"proxy":["full:api.vk.com"],"direct":["domain:vk.com","ip:192.0.2.1"]}"#).unwrap();
         let config = Arc::new(ArcSwap::from_pointee(crate::dispatcher::DomainRoutingConfig {
             traffic: Some(Arc::new(rules)), ..Default::default()
         }));
@@ -1436,6 +1438,11 @@ mod tests {
         let dns = b"\x01\x01\x01\x00\x00\x01\0\0\0\0\0\0\x02ad\x02vk\x03com\x00\x00\x01\x00\x01";
         let query = packet(&build_udp_packet(src,"192.0.2.1:53".parse().unwrap(),dns).unwrap());
         assert!(relay.try_handle(&query).await);
+        let resolver = "192.0.2.1:53".parse().unwrap();
+        let mut allowed = dns.to_vec();
+        allowed[13..15].copy_from_slice(b"ok");
+        assert!(!relay.try_handle(&packet(&build_udp_packet(src,resolver,&allowed).unwrap())).await);
+        assert!(!relay.try_handle(&packet(&build_tcp_packet(src,resolver,1,0,0x02,&[]).unwrap())).await);
         let denied = packet(&build_udp_packet(src,"198.51.100.1:443".parse().unwrap(),b"q").unwrap());
         assert!(relay.try_handle(&denied).await);
         assert!(relay.active_tcp.read().unwrap().is_empty());

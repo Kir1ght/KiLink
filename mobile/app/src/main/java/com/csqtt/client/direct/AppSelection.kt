@@ -22,6 +22,7 @@ internal data class AppSelection(val onlySelected: Boolean = false, val installe
         // Server overrides arrive only after VK connects. Check the local
         // allow-list before interrupting an existing Xray connection.
         suspend fun canStartVk(context: Context): Boolean {
+            if (TrafficProfile.read(context).ruActive) return true
             val store = SettingsStore(context)
             if (!store.isWhitelist.first()) return true
             val transport = vkTransport(context)
@@ -31,7 +32,8 @@ internal data class AppSelection(val onlySelected: Boolean = false, val installe
 
         suspend fun xray(context: Context): AppSelection {
             if (Direct.strict.value) return AppSelection()
-            if (!TrafficProfile.read(context).enabled) return AppSelection()
+            val policy = TrafficProfile.read(context)
+            if (!policy.enabled || policy.ruActive) return AppSelection()
             val store = SettingsStore(context)
             val white = store.isWhitelist.first()
             val packages = (if (white) store.whitelistApps else store.excludedApps).first()

@@ -8,12 +8,20 @@ internal enum class RuleMode(val title: String) {
     SIMPLE("Простой"), CLASSIC("Обычные")
 }
 
-internal data class TrafficProfile(val mode: RuleMode = RuleMode.CLASSIC, val review: Boolean = false) {
+internal data class TrafficProfile(
+    val mode: RuleMode = RuleMode.CLASSIC,
+    val review: Boolean = false,
+    val ru: Boolean = false,
+    val rules: RuRouting = RuRouting(),
+) {
     val enabled get() = mode == RuleMode.SIMPLE
+    val ruActive get() = enabled && ru && !review
+    fun xrayRules(context: Context, strict: Boolean) =
+        if (ruActive && !strict) rules.xray(context) else null
 
-    // The VK client expects a local profile for app-only routing. Never pass stored rules through.
     fun json(): String {
         check(enabled && !review)
+        if (ruActive) return rules.vk()
         return """{"global":true,"lan":false,"proxy":[],"direct":[],"block":[]}"""
     }
 
@@ -22,7 +30,9 @@ internal data class TrafficProfile(val mode: RuleMode = RuleMode.CLASSIC, val re
             "Сначала остановите подключение"
         }
         check(!review)
-        prefs(context).edit().putString(KEY, JSONObject().put("mode",mode.name).toString()).apply()
+        val value = JSONObject().put("mode",mode.name).put("ruDirect",ru)
+            .put("ruRules",rules.checked(ruActive).portable())
+        prefs(context).edit().putString(KEY,value.toString()).apply()
     }
 
     companion object {
@@ -33,9 +43,16 @@ internal data class TrafficProfile(val mode: RuleMode = RuleMode.CLASSIC, val re
             val raw = prefs(context).getString(KEY,null) ?: return TrafficProfile()
             val source = runCatching { JSONObject(raw) }.getOrNull()
             val mode = source?.optString("mode")?.let { name -> RuleMode.entries.find { it.name == name } }
-            if (mode != null) return TrafficProfile(mode)
+            if (mode != null) return runCatching { from(mode,source) }.getOrElse { TrafficProfile(review = true) }
             if (source != null && !source.has("mode") && !source.optBoolean("enabled",true)) return TrafficProfile()
             return TrafficProfile(review = true)
+        }
+
+        fun from(mode: RuleMode, source: JSONObject): TrafficProfile {
+            if (!source.has("ruDirect") && !source.has("ruRules")) return TrafficProfile(mode)
+            val ru = source.get("ruDirect") as Boolean
+            return TrafficProfile(mode,ru = ru,
+                rules = RuRouting.parse(source.getJSONObject("ruRules"),mode == RuleMode.SIMPLE && ru))
         }
 
         fun needsReview(context: Context) = read(context).review

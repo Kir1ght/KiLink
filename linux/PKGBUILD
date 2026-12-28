@@ -1,5 +1,5 @@
 pkgname=kilink
-pkgver=2.5.2
+pkgver=2.5.3
 pkgrel=1
 pkgdesc='Local web panel and background VPN for Xray and VK Calls'
 arch=('x86_64')
@@ -28,7 +28,7 @@ package() {
     install -Dm644 "$startdir/kilink.desktop" "$pkgdir/usr/share/applications/kilink.desktop"
     install -Dm644 "$startdir/kilink.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/kilink.svg"
     local data="$startdir/../mobile/app/src/main/assets/geosite"
-    install -Dm644 -t "$pkgdir/usr/share/kilink/" "$data"/category-{ru,ads-all}.txt
+    install -Dm644 -t "$pkgdir/usr/share/kilink/" "$data"/category-{ru,ads-all}.txt "$data/geoip-ru.txt"
     install -Dm644 "$data/LICENSE.txt" "$pkgdir/usr/share/licenses/kilink/geosite.txt"
     install -Dm644 -t "$pkgdir/usr/lib/systemd/system/" "$startdir"/kilink-control@{.service,.socket} "$startdir/kilink.service"
     install -Dm644 "$startdir/kilink-panel.service" "$pkgdir/usr/lib/systemd/user/kilink-panel.service"

@@ -14,6 +14,44 @@ ASSETS = Path(__file__).resolve().parents[1] / "mobile/app/src/main/assets/geosi
 
 
 class RoutingTests(unittest.TestCase):
+    def test_ru_bundle_is_isolated_and_routed_in_order(self):
+        extra = {"format": "kilink-ru-1", "ip": True, "lan": True, "proxy": "private.ru\n2.56.24.2",
+                 "direct": "пример.рф\nextra.example\n2001:db8::/32"}
+        settings = {"mode": "simple", "simpleRu": True, "ruRules": extra, "direct": "ordinary.example"}
+        rules = routing.policy(settings)
+        vk = json.loads(routing.vk_policy(rules))
+        self.assertIn("geoip:ru", vk["direct"])
+        self.assertNotIn("ip:2001:db8::/32", vk["direct"])
+        self.assertTrue(vk["lan"] and vk["global"])
+        self.assertTrue(vk["proxy_dns"])
+        with patch.object(routing, "ASSETS", ASSETS):
+            rows = routing.xray_rules(rules)
+        self.assertEqual(rows[0]["port"], "53")
+        self.assertEqual(rows.pop(0)["outboundTag"], "proxy")
+        self.assertEqual([r["outboundTag"] for r in rows], ["proxy", "proxy", "direct", "direct"])
+        self.assertIn("2.56.24.2/32", rows[1]["ip"])
+        self.assertIn("domain:xn--e1afmkfd.xn--p1ai", rows[2]["domain"])
+        self.assertNotIn("domain:ordinary.example", rows[2]["domain"])
+        self.assertIn("2.56.24.0/22", rows[3]["ip"])
+        self.assertIn("2001:640::/32", rows[3]["ip"])
+        self.assertEqual(routing.policy(dict(settings, mode="normal"))["direct"], ["domain:ordinary.example"])
+        self.assertEqual(routing.policy(dict(settings, simpleRu=False))["direct"], [])
+        self.assertNotIn("geoip:ru", routing.policy(dict(settings, ruRules=dict(extra, ip=False)))["direct"])
+
+    def test_inactive_ru_draft_cannot_change_normal_policy(self):
+        extra = {"format": "kilink-ru-1", "ip": True, "lan": True, "proxy": "bad url", "direct": ""}
+        settings = {"mode": "normal", "simpleRu": True, "ruRules": extra, "proxy": "only.example"}
+        self.assertEqual(routing.policy(settings), routing.policy({"mode": "normal", "proxy": "only.example"}))
+        with self.assertRaises(routing.InvalidRules):
+            routing.policy(dict(settings, mode="simple"))
+
+    def test_invalid_ru_documents(self):
+        data = {"format": "kilink-ru-1", "ip": False, "lan": False, "proxy": "", "direct": ""}
+        for invalid in (None, {}, dict(data, ip=1), dict(data, format="foreign"),
+                        dict(data, direct="192.0.2.1/24"), dict(data, password="x"), dict(data, proxy="x.ru\n"*4500)):
+            with self.assertRaises(routing.InvalidRules):
+                routing.portable_rules(invalid)
+
     def test_existing_profile_has_no_bypass(self):
         config = json.loads(Path(kilink.__file__).with_name("config.example.json").read_text())
         kilink.check_config(config)

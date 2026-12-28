@@ -31,29 +31,66 @@ def parse_entry(text):
         raise InvalidRules("Нужен домен без https://, IP или адрес сети с префиксом.") from None
 
 
+def entries(raw, key):
+    if not isinstance(raw, str) or len(raw) > 32768:
+        raise InvalidRules("Список слишком длинный.")
+    result = {}
+    for line, item in enumerate(raw.splitlines(), 1):
+        if not item.strip():
+            continue
+        try:
+            result[parse_entry(item.strip())] = None
+        except InvalidRules as exc:
+            raise InvalidRules(f"«{LABELS[key]}», строка {line}. {exc}") from None
+    return list(result)
+
+
+def portable_rules(data, *, active=True):
+    if (not isinstance(data, dict) or set(data) != {"format", "ip", "lan", "proxy", "direct"}
+            or data["format"] != "kilink-ru-1" or type(data["ip"]) is not bool or type(data["lan"]) is not bool):
+        raise InvalidRules("Ожидается файл правил KiLink RU.")
+    if not all(isinstance(data[k], str) for k in ("proxy", "direct")):
+        raise InvalidRules("Ожидаются два списка адресов.")
+    if len((data["proxy"] + data["direct"]).encode("utf-16-le")) > 32768:
+        raise InvalidRules("Сократите списки до 16 384 символов.")
+    # Inactive drafts have no effect on other modes. Check syntax before activation.
+    if not active:
+        return data
+    rules = entries(data["proxy"], "proxy") + entries(data["direct"], "direct")
+    if len(rules) > 512 or sum(map(len, rules)) > 32768:
+        raise InvalidRules("Сократите списки: до 512 правил и 16 384 символов.")
+    return data
+
+
 def policy(settings):
-    if not isinstance(settings, dict) or settings.keys() - {"mode", "ru", "lan", "ads", "fallback", *GROUPS}:
+    allowed = {"mode", "ru", "simpleRu", "ruRules", "lan", "ads", "fallback", *GROUPS}
+    if not isinstance(settings, dict) or settings.keys() - allowed:
         raise InvalidRules("Неизвестный формат правил.")
     if settings.get("mode", "simple") not in ("simple", "normal"):
         raise InvalidRules("Выберите режим правил.")
-    if any(type(settings.get(key, False)) is not bool for key in ("ru", "ads", "lan")):
+    if any(type(settings.get(key, False)) is not bool for key in ("ru", "simpleRu", "ads", "lan")):
         raise InvalidRules("Проверьте переключатели правил.")
+    normal = settings.get("mode") == "normal"
+    # Before 2.5.3 "ru" meant domains only, in both modes. Never widen that on upgrade.
+    simple_ru = not normal and settings.get("simpleRu", False)
+    if "ruRules" in settings or settings.get("simpleRu"):
+        portable_rules(settings.get("ruRules"), active=simple_ru)
     groups = {k: [] for k in GROUPS}
     for key in GROUPS:
         raw = settings.get(key, "")
         if not isinstance(raw, str) or len(raw) > 32768:
             raise InvalidRules("Список слишком длинный.")
-        if settings.get("mode") != "normal":
-            continue
-        for line, item in enumerate(raw.splitlines(), 1):
-            if not item.strip():
-                continue
-            try:
-                groups[key].append(parse_entry(item.strip()))
-            except InvalidRules as exc:
-                raise InvalidRules(f"«{LABELS[key]}», строка {line}. {exc}") from None
-        groups[key] = list(dict.fromkeys(groups[key]))
-    if settings.get("ru"):
+        if normal:
+            groups[key] = entries(raw, key)
+    lan = settings.get("lan", False)
+    if simple_ru:
+        preset = settings["ruRules"]
+        lan = preset["lan"]
+        for key in ("proxy", "direct"):
+            groups[key] = entries(preset[key], key)
+        if preset["ip"]:
+            groups["direct"].append("geoip:ru")
+    if simple_ru or ((normal or "simpleRu" not in settings) and settings.get("ru")):
         groups["direct"].append("geosite:category-ru")
     if settings.get("ads"):
         groups["block"].append("geosite:category-ads-all")
@@ -62,7 +99,9 @@ def policy(settings):
     selective = settings.get("mode") == "normal" and settings.get("fallback") == "direct"
     if selective and not groups["proxy"]:
         raise InvalidRules("Добавьте хотя бы один адрес в «Через VPN», иначе весь трафик пойдёт напрямую.")
-    result = {"global": not selective, "lan": settings.get("lan", False), **groups}
+    result = {"global": not selective, "lan": lan, **groups}
+    if simple_ru:
+        result["proxy_dns"] = True
     if sum(map(len, groups.values())) > 1024 or len(json.dumps(result)) > 49152:
         raise InvalidRules("Сократите списки: до 1024 правил и 48 КиБ вместе с наборами.")
     return result
@@ -79,12 +118,16 @@ def vk_policy(rules):
 def xray_rules(rules):
     result = []
     for key in GROUPS:
+        if key == "proxy" and rules.get("proxy_dns"):
+            result.append({"type": "field", "inboundTag": ["desktop"], "outboundTag": key, "port": "53"})
         domains = []
         networks = LAN + ["fc00::/7", "fe80::/10"] if key == "direct" and rules["lan"] else []
         for entry in rules[key]:
             kind, value = entry.split(":", 1)
             if kind == "geosite":
                 domains.extend((ASSETS / (value + ".txt")).read_text(encoding="utf-8").splitlines())
+            elif entry == "geoip:ru":
+                networks.extend((ASSETS / "geoip-ru.txt").read_text(encoding="ascii").splitlines())
             elif kind == "ip":
                 networks.append(value)
             else:

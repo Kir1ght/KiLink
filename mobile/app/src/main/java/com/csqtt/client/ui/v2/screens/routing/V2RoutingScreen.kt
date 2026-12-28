@@ -316,11 +316,11 @@ fun V2RoutingScreen(
                 }
             } else {
                 TrafficEditor(draft) { draft = it }
-                if (draft.mode != profile.mode) {
-                    Text("Список приложений сохраняется отдельно. Чтобы сменить режим, нажмите «Применить».",
+                if (draft.mode != profile.mode || draft.ru != profile.ru) {
+                    Text("Списки приложений и обычные правила сохраняются отдельно. Нажмите «Применить».",
                         style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                 }
-                V2RoutingCard(
+                if (!draft.enabled || !draft.ru) V2RoutingCard(
                     icon = Icons.Rounded.Apps,
                     title = "Приложения",
                     countLabel = appsCountLabel(

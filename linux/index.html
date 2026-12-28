@@ -155,10 +155,32 @@
             <button data-rules="simple">Простой</button>
             <button data-rules="normal">Обычный</button>
           </div>
-          <label class="row"><strong>Российские сервисы напрямую</strong><input id="ru" type="checkbox" role="switch"></label>
-          <p>Зоны .ru, .рф, .su и домены из списка, включая VK и Яндекс.</p>
-          <label class="row">Локальная сеть напрямую<input id="lan" type="checkbox" role="switch"></label>
-          <p>Доступ к роутеру, принтеру и другим устройствам в местной сети без VPN.</p>
+          <div id="simpleRules">
+            <label class="row"><strong>RU напрямую</strong><input id="simpleRu" type="checkbox" role="switch"></label>
+            <p>.ru, .рф, .su и российские сервисы в других зонах, включая vk.com и avito.st. Остальное — через VPN.</p>
+            <div class="row">
+              <button id="ruImport">Импорт JSON</button>
+              <input id="ruFile" type="file" accept=".json,application/json" hidden>
+              <button id="ruExport">Экспорт JSON</button>
+            </div>
+            <div id="ruOptions" hidden>
+              <label class="row">Российские IP<input id="ruIp" type="checkbox" role="switch"></label>
+              <p>По регистрации сетей в РФ. Это не всегда фактическое расположение сервера.</p>
+              <label class="row">Локальная сеть напрямую<input id="ruLan" type="checkbox" role="switch"></label>
+              <h3>Исключения</h3>
+              <p>Домен с поддоменами, IP или CIDR по одному в строке. «Через VPN» имеет приоритет над прямыми маршрутами.</p>
+              <label>Всегда через VPN<textarea id="ruProxy" placeholder="bank.example.ru" rows="2"></textarea></label>
+              <label>Ещё напрямую<textarea id="ruDirect" placeholder="example.com" rows="2"></textarea></label>
+            </div>
+          </div>
+          <div id="normalRu">
+            <label class="row"><strong>Российские сервисы напрямую</strong><input id="ru" type="checkbox" role="switch"></label>
+            <p>Только зоны .ru, .рф, .su и встроенный список доменов. Исключения из простого режима не применяются.</p>
+          </div>
+          <div id="baseLan">
+            <label class="row">Локальная сеть напрямую<input id="lan" type="checkbox" role="switch"></label>
+            <p>Доступ к роутеру, принтеру и другим устройствам в местной сети без VPN.</p>
+          </div>
           <label class="row">Блокировать рекламные домены<input id="ads" type="checkbox" role="switch"></label>
           <div id="manualRules" hidden>
             <label for="fallback">Остальной трафик</label>
@@ -250,7 +272,7 @@
     </div>
   </section>
   <div class="bottom"><p id="hint"></p><span id="dirty" hidden>Есть изменения</span></div>
-  <footer><span>KiLink 2.5.2-1 · Linux</span><span>127.0.0.1:24980 · Закрытие вкладки не прерывает VPN</span></footer>
+  <footer><span>KiLink 2.5.3-1 · Linux</span><span>127.0.0.1:24980 · Закрытие вкладки не прерывает VPN</span></footer>
 </main>
 
 <dialog id="importBox" aria-labelledby="importTitle">

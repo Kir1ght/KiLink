@@ -117,7 +117,9 @@ internal class CoreProcess(private val ctx: Context, private val primary: Boolea
                 UUID.randomUUID().toString())
             val link = if (primary && tun != null && !node.udpOnly && downIp == null &&
                 (Options.on("dual") || Options.on("handover"))) dialer(net,node) else null
-            val config = xrayConfig(node,ip,local,tun != null,downIp,mtu,link)
+            val routes = if (tun == null || Direct.strict.value) null
+                else TrafficProfile.read(ctx).xrayRules(ctx,Direct.strict.value)
+            val config = xrayConfig(node,ip,local,tun != null,downIp,mtu,link,routes)
             val token = if (tun == null) "--probe" else "focsq-" + UUID.randomUUID()
             val process = withContext(launcher) { spawn(token,local) }
             if (tun != null) attach(process,token,tun)

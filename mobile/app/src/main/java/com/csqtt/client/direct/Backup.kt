@@ -103,6 +103,7 @@ internal object Backup {
         val traffic = TrafficProfile.read(ctx)
         require(!traffic.review)
         val json = JSONObject().put("traffic",traffic.mode.name).put("options",portableOptions(Direct.prefs.all))
+            .put("ruDirect",traffic.ru).put("ruRules",traffic.rules.portable())
             .put("profiles",SettingsStore(ctx).exportConnections()).put("feeds",Direct.catalog.exportFeeds())
         val plain = json.toString().toByteArray()
         val bytes = try { Vault.seal(password,plain) } finally { plain.fill(0) }
@@ -113,7 +114,7 @@ internal object Backup {
         check(idle())
         val plain = requireNotNull(ctx.contentResolver.openInputStream(uri)).use { Vault.open(password,it) }
         val json = try { JSONObject(plain.decodeToString()) } finally { plain.fill(0) }
-        val traffic = TrafficProfile(RuleMode.valueOf(json.getString("traffic")))
+        val traffic = TrafficProfile.from(RuleMode.valueOf(json.getString("traffic")),json)
         val options = editOptions(json.getJSONObject("options"))
         check(restoring.compareAndSet(false,true))
         try {

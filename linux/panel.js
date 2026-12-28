@@ -51,8 +51,18 @@ function traffic(now) {
 
   $("total").textContent=bytes(now.total);
 }
+function ruRules() {
+  return {format:"kilink-ru-1",ip:$("ruIp").checked,lan:$("ruLan").checked,
+    proxy:$("ruProxy").value,direct:$("ruDirect").value};
+}
+function setRuRules(rules) {
+  $("ruIp").checked=rules.ip;
+  $("ruLan").checked=rules.lan;
+  $("ruProxy").value=rules.proxy;
+  $("ruDirect").value=rules.direct;
+}
 function routing() {
-  const cfg={mode:ruleMode,fallback:$("fallback").value};
+  const cfg={mode:ruleMode,fallback:$("fallback").value,simpleRu:$("simpleRu").checked,ruRules:ruRules()};
   for (const id of toggles) cfg[id]=$(id).checked;
   for (const id of lists) cfg[id]=$(id).value;
   return cfg;
@@ -64,16 +74,25 @@ function showRules() {
   if (!rulesChanged) {
     const cfg=profile.routing || {};
     ruleMode=cfg.mode || "simple";
+    $("simpleRu").checked=cfg.simpleRu ?? !!cfg.ru;
+    setRuRules(cfg.ruRules || {ip:!cfg.ru,lan:cfg.ru ? !!cfg.lan : true,proxy:"",direct:""});
     $("fallback").value=cfg.fallback || "proxy";
     for (const id of toggles) $(id).checked=!!cfg[id];
     for (const id of lists) $(id).value=cfg[id] || "";
   }
   document.querySelectorAll("[data-rules]").forEach(el=>el.setAttribute("aria-pressed",el.dataset.rules===ruleMode));
   $("manualRules").hidden=ruleMode!=="normal";
+  $("simpleRules").hidden=ruleMode!=="simple";
+  $("normalRu").hidden=ruleMode!=="normal";
+  $("ruOptions").hidden=!$("simpleRu").checked;
+  $("ruExport").disabled=!$("simpleRu").checked;
+  const ruActive=ruleMode==="simple" && $("simpleRu").checked;
+  $("baseLan").hidden=ruActive;
   const selective=ruleMode==="normal" && $("fallback").value==="direct";
-  $("exposure").hidden=!(selective || $("ru").checked || $("lan").checked || (ruleMode==="normal" && $("direct").value.trim()));
+  $("exposure").hidden=!(selective || ruActive || $("lan").checked ||
+    (ruleMode==="normal" && ($("ru").checked || $("direct").value.trim())));
   $("policyInfo").textContent=(ruleMode==="simple" && lists.some(id=>$(id).value.trim()) ?
-    "Свои списки сохранены, но сейчас выключены. " : "")+
+    "Списки обычного режима сейчас выключены. " : "")+
     (selective ? "Без совпадения трафик идёт напрямую, в том числе при скрытом имени сайта. " : "Остальной трафик — через VPN. ")+(mode==="vk" ?
       "VK: домен должен быть виден при выборе пути. IPv6 заблокирован." :
       "Скрытые имена сайтов могут не распознаться.");
@@ -477,7 +496,32 @@ function changeRules() {
   showRules();
   renderStatus();
 }
-for (const id of [...toggles,...lists,"fallback"]) $(id).oninput=changeRules;
+for (const id of [...toggles,...lists,"fallback","simpleRu","ruIp","ruLan","ruProxy","ruDirect"]) $(id).oninput=changeRules;
+$("ruImport").onclick=()=>$("ruFile").click();
+$("ruFile").onchange=()=>{
+  const file=$("ruFile").files[0];
+  $("ruFile").value="";
+  if (!file) return;
+  run(async()=>{
+    if (file.size>131072) throw Error("Максимум 128 КиБ.");
+    let data;
+    try { data=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer()); }
+    catch { throw Error("Не удалось прочитать JSON. Правила не изменены."); }
+    const result=await api("validateRu",{document:data});
+    setRuRules(result.rules);
+    $("simpleRu").checked=true;
+    changeRules();
+    return {message:"Проверьте правила RU и нажмите «Сохранить»."};
+  });
+};
+$("ruExport").onclick=()=>run(async()=>{
+  const result=await api("validateRu",{rules:ruRules()});
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(result.rules,null,2)],{type:"application/json"}));
+  link.download="KiLink-RU.json";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+});
 document.querySelectorAll("[data-rules]").forEach(el=>{
   el.onclick=()=>{ruleMode=el.dataset.rules;changeRules();};
 });

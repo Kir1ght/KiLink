@@ -211,6 +211,9 @@ class TunVpnService : VpnService() {
             if (serverRule != null) {
                 isWhitelist = serverRule.isWhite
                 userSelected = serverRule.packages.filter { it.isNotEmpty() }.toSet()
+            } else if (com.csqtt.client.direct.TrafficProfile.read(this).ruActive) {
+                isWhitelist = false
+                userSelected = emptySet()
             } else {
                 val settingsStore = SettingsStore(applicationContext)
                 isWhitelist = settingsStore.isWhitelist.first()

@@ -26,7 +26,10 @@ import kotlinx.coroutines.launch
                 val white = store.isWhitelist.first()
                 val apps = (if (white) store.whitelistApps else store.excludedApps).first()
                     .split(',').count { it.isNotBlank() }
-                val rules = if (vk || (TrafficProfile.read(context).enabled && !strict))
+                val traffic = TrafficProfile.read(context)
+                val rules = if (traffic.ruActive && (vk || !strict))
+                    "RU напрямую: для прямых соединений виден обычный IP. Список приложений не применяется."
+                else if (vk || (traffic.enabled && !strict))
                     (if (white) "Только выбранные: $apps" else "Исключения в настройках: $apps")
                 else "Охват: все приложения, кроме KiLink"
                 val exit = if (vk) "VK: независимый адрес выхода неизвестен."

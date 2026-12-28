@@ -352,6 +352,19 @@ class Panel:
 
     def command(self, data):
         action = data["action"]
+        if action == "validateRu":
+            try:
+                if "document" in data:
+                    def unique(pairs):
+                        if len(pairs) != len(dict(pairs)):
+                            raise ValueError
+                        return dict(pairs)
+                    data["rules"] = json.loads(data["document"], object_pairs_hook=unique)
+                return {"rules": routing.portable_rules(data.get("rules"))}
+            except routing.InvalidRules as error:
+                raise Notice(str(error)) from None
+            except (TypeError, ValueError, RecursionError):
+                raise Notice("Не удалось прочитать JSON. Правила не изменены.") from None
         if action == "status":
             service = status()
             return {"service": service, "traffic": meter.sample(service["active"])}

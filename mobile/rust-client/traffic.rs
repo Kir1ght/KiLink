@@ -17,6 +17,8 @@ pub enum Path {
 struct Profile {
     global: bool,
     lan: bool,
+    #[serde(default)]
+    proxy_dns: bool,
     proxy: Vec<String>,
     direct: Vec<String>,
     block: Vec<String>,
@@ -28,6 +30,7 @@ struct Group {
     full: HashSet<String>,
     patterns: Vec<regex::Regex>,
     ips: Vec<IpRule>,
+    ru_ranges: Vec<(u32, u32)>,
 }
 
 impl Group {
@@ -53,6 +56,23 @@ impl Group {
                 let ips = parse_ip_rules(body);
                 ensure!(ips.len() == 1, "invalid traffic prefix");
                 self.ips.extend(ips);
+            }
+            "geoip" if user && body == "ru" && self.ru_ranges.is_empty() => {
+                // VK transports IPv4 only. Validate the sorted, disjoint asset once per session.
+                for cidr in include_str!("../app/src/main/assets/geosite/geoip-ru.txt").lines() {
+                    if cidr.contains(':') {
+                        continue;
+                    }
+                    let (ip, bits) = cidr.split_once('/').ok_or_else(|| anyhow::anyhow!("invalid RU network"))?;
+                    let start = u32::from(ip.parse::<std::net::Ipv4Addr>()?);
+                    let bits = bits.parse::<u32>()?;
+                    ensure!((1..=32).contains(&bits), "invalid RU prefix");
+                    let mask = !(u32::MAX << (32 - bits));
+                    ensure!(start & mask == 0 && self.ru_ranges.last().is_none_or(|&(_, end)| end < start),
+                        "unordered RU networks");
+                    self.ru_ranges.push((start, start | mask));
+                }
+                ensure!(!self.ru_ranges.is_empty(), "empty RU network list");
             }
             "geosite" if user => {
                 let data = match body {
@@ -81,6 +101,13 @@ impl Group {
     }
 
     fn matches(&self, ip: &IpAddr, domain: Option<&str>) -> bool {
+        if let IpAddr::V4(addr) = ip {
+            let n = u32::from(*addr);
+            let index = self.ru_ranges.partition_point(|&(_, last)| last < n);
+            if self.ru_ranges.get(index).is_some_and(|&(first, _)| first <= n) {
+                return true;
+            }
+        }
         if self.ips.iter().any(|rule| rule.matches(ip)) {
             return true;
         }
@@ -106,6 +133,7 @@ impl Group {
 
 #[derive(Debug)]
 pub struct Rules {
+    pub proxy_dns: bool,
     block: Group,
     proxy: Group,
     direct: Group,
@@ -134,6 +162,7 @@ impl Rules {
             ));
         }
         Ok(Self {
+            proxy_dns: request.proxy_dns,
             block: Group::compile(&request.block)?,
             proxy: Group::compile(&request.proxy)?,
             direct,
@@ -166,6 +195,19 @@ impl Rules {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ru_allocations_obey_exceptions_and_boundaries() {
+        let rules = Rules::parse(r#"{"global":true,"lan":true,"proxy_dns":true,"proxy":["domain:private.ru","ip:2.56.24.2"],"direct":["domain:private.ru","ip:2.56.24.2","geosite:category-ru","geoip:ru"],"block":[]}"#).unwrap();
+        assert!(rules.proxy_dns);
+        let route = |ip: &str, host| rules.route(&ip.parse().unwrap(), host);
+        assert_eq!(route("2.56.23.255", None), Path::Proxy);
+        assert_eq!(route("2.56.24.0", None), Path::Direct);
+        assert_eq!(route("2.56.27.255", Some("foreign.example")), Path::Direct);
+        assert_eq!(route("2.56.24.1", Some("api.private.ru")), Path::Proxy);
+        assert_eq!(route("2.56.24.2", Some("vk.com")), Path::Proxy);
+        assert_eq!(route("203.0.113.1", None), Path::Proxy);
+    }
 
     #[test]
     fn categories_and_precedence_match_android() {

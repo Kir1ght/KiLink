@@ -1,4 +1,4 @@
-c1fa0e0b360a4aa68683bf43d2756a9399576e44a29ef5155446e634bfb1fe34  mobile/app/src/main/jniLibs/arm64-v8a/libclient.so
+b9e9fcbafaa3c393938e8ae10b3676615e37785dcbfd16b0272d90d205e6768d  mobile/app/src/main/jniLibs/arm64-v8a/libclient.so
 d52e809bb9371a3a98902352c46f39f8d13fd13a1610bf583633da4cc044a523  mobile/app/src/main/jniLibs/arm64-v8a/libxray.so
 e10d67e18c152ecfd64e507b5eb107d4fa16cc2416064ab44575e6c043058893  mobile/app/src/main/jniLibs/arm64-v8a/libxray_fd.so
 9e48ca51f0dede663b5d9017912431c8668682cc1fc58b7f27cbfacc59cd8f4b  mobile/app/src/main/assets/csqtt-linux-amd64
@@ -9,3 +9,5 @@ f435d45d18f2a6fa52d129be984bcf70f575750c7ad4e393a0e68eb11b799cd8  mobile/app/src
 5097eceb616e0fa7e4f735c871e7934edfa599e1db0fa0396bdb145e29046613  mobile/app/src/main/assets/geosite/category-ru.txt
 b9d84a22870d3f21c91a4c6e410c9cc51d00902f5233ad0c84011479244bf7d2  mobile/app/src/main/assets/geosite/LICENSE.txt
 b5981be4616cf338bd8dbcd1e5339d0366d623878615f361537561c3900b10cb  mobile/app/src/main/assets/geosite/private.txt
+2f1e211b66105b1b1e4e8163780e28283ae1c4c5665d5c3e3c14e9935ff25949  mobile/app/src/main/assets/geosite/geoip-ru.txt
+ab6d1502552132a5ab78653dd1073cf6837ae5fce0c1c219abd82bd5ab042785  mobile/app/src/main/assets/licenses/IPverse-CC0.txt

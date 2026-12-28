@@ -46,7 +46,7 @@ class SettingsRenderTest {
                 val appearance = store.appearance.collectAsState(original).value
                 CsqttV2Theme(appearance) {
                     Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
-                        V2SettingsScreen(store, "2.5.2", {}, {})
+                        V2SettingsScreen(store, "2.5.3", {}, {})
                     }
                 }
             }
@@ -82,8 +82,8 @@ class SettingsRenderTest {
             val store = remember { SettingsStore(context) }
             CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
-                    if (routing) V2RoutingScreen(store, "2.5.2", {})
-                    else V2SettingsScreen(store, "2.5.2", {}, {})
+                    if (routing) V2RoutingScreen(store, "2.5.3", {})
+                    else V2SettingsScreen(store, "2.5.3", {}, {})
                 }
             }
         }
@@ -174,6 +174,11 @@ class SettingsRenderTest {
         compose.onNodeWithText("Глобальный прокси").assertDoesNotExist()
         compose.onNodeWithText("Расширенные").assertDoesNotExist()
         compose.onNodeWithText("Приложения").performScrollTo()
+        compose.onNodeWithText("RU напрямую").performScrollTo().performClick()
+        compose.onNodeWithText("Приложения").assertDoesNotExist()
+        compose.onNodeWithText("Правила трафика").performScrollTo()
+        frame("routing-ru","RU напрямую","Российские IP","Всегда через VPN","Применить")
+        compose.onNodeWithText("Экспорт JSON").performScrollTo().assertHasClickAction()
         compose.onNodeWithText("Применить").assertIsDisplayed()
         compose.onNodeWithText("Отменить").performClick()
         compose.onNodeWithText("Домены").assertExists()

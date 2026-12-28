@@ -20,6 +20,69 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = CsqttApplication::class)
 class GuardServiceTest {
+    @Test fun ruRoutingIsPortableAndStrictHasNoDirectPath() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val rules = RuRouting(proxy = "private.ru\n2.56.24.2",direct = "пример.рф\nextra.example\n2001:db8::/32")
+        val policy = TrafficProfile(RuleMode.SIMPLE,ru = true,rules = rules)
+        val previous = TrafficProfile.read(ctx)
+        try {
+            policy.save(ctx)
+            assertEquals(policy,TrafficProfile.read(ctx))
+            assertEquals(rules,RuRouting.parse(rules.portable()))
+            assertTrue(policy.json().contains("geoip:ru"))
+            assertFalse(policy.json().contains("2001:db8"))
+            assertNull(policy.xrayRules(ctx,true))
+            assertNull(policy.copy(mode = RuleMode.CLASSIC).xrayRules(ctx,false))
+            assertEquals(AppSelection(),kotlinx.coroutines.runBlocking { AppSelection.xray(ctx) })
+            val routes = requireNotNull(policy.xrayRules(ctx,false))
+            assertEquals(5,routes.length())
+            assertEquals("53",routes.getJSONObject(0).getString("port"))
+            for (i in 0..4) {
+                val row = routes.getJSONObject(i)
+                assertEquals(if (i<3) "proxy" else "direct",row.getString("outboundTag"))
+                assertEquals("apps",row.getJSONArray("inboundTag").getString(0))
+            }
+            assertTrue(routes.getJSONObject(3).getJSONArray("domain").length() > 2400)
+            assertTrue(routes.getJSONObject(4).getJSONArray("ip").length() > 10800)
+            val node = DirectImport.parse("trojan://test@server.example:443").nodes.single()
+            val login = ProbeLogin(30001,"fixture")
+            val config = xrayConfig(node,"192.0.2.1",login,routes = routes)
+            assertFalse(xrayConfig(node,"192.0.2.1",login,tun = false,routes = routes).contains("freedom"))
+            System.getenv("KILINK_TRAFFIC_QA")?.let {
+                java.io.File(it).mkdirs()
+                java.io.File(it,"ru.json").writeText(config)
+                java.io.File(it,"ru-rules.json").writeText(rules.portable().toString())
+            }
+        } finally { previous.save(ctx) }
+    }
+
+    @Test fun invalidRuListsAreRejected() {
+        for (invalid in listOf("https://a.ru","a..ru","192.0.2.1/24","2001:db8::1/32","300.0.0.1","*.ru","a.ru\n".repeat(4096))) {
+            assertThrows(IllegalArgumentException::class.java) { RuRouting(direct = invalid).checked() }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RuRouting.parse(RuRouting().portable().put("server","unexpected"))
+        }
+        assertFalse(RuRouting(ip = false).vk().contains("geoip:ru"))
+    }
+
+    @Test fun brokenRuImportOrInactiveDraftCannotReplaceActiveRules() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val previous = TrafficProfile.read(ctx)
+        val rules = RuRouting(proxy = "private.ru",direct = "private.ru")
+        val text = rules.portable().toString()
+        assertEquals(rules,RuRouting.importDocument(text))
+        try {
+            val saved = TrafficProfile(RuleMode.CLASSIC,ru = true,rules = RuRouting(proxy = "bad url"))
+            saved.save(ctx)
+            assertThrows(IllegalArgumentException::class.java) { saved.copy(mode = RuleMode.SIMPLE).save(ctx) }
+            for (broken in listOf(text+"!",text.dropLast(1),"{\"proxy\":\"\",${text.drop(1)}")) {
+                assertThrows(Exception::class.java) { RuRouting.importDocument(broken) }
+                assertEquals(saved,TrafficProfile.read(ctx))
+            }
+        } finally { previous.save(ctx) }
+    }
+
     @Test fun portableProfilesSkipDeviceSecretsAndRoundTrip() = kotlinx.coroutines.runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val store = com.csqtt.client.SettingsStore(ctx)
@@ -60,17 +123,17 @@ class GuardServiceTest {
     }
 
     @Test fun updateRequiresOfficialUrlAndDigest() {
-        val name = "KiLink-2.5.2-252-arm64-RELEASE.apk"
+        val name = "KiLink-2.5.3-253-arm64-RELEASE.apk"
         val item = org.json.JSONObject().put("name",name).put("size",40_000_000)
             .put("digest","sha256:" + "f".repeat(64))
-            .put("browser_download_url","https://github.com/Kir1ght/KiLink/releases/download/v2.5.2/$name")
-        val data = org.json.JSONObject().put("tag_name","v2.5.2").put("draft",false)
+            .put("browser_download_url","https://github.com/Kir1ght/KiLink/releases/download/v2.5.3/$name")
+        val data = org.json.JSONObject().put("tag_name","v2.5.3").put("draft",false)
             .put("prerelease",false).put("assets",org.json.JSONArray().put(item))
-        assertEquals(252,releaseFrom(data).code)
+        assertEquals(253,releaseFrom(data).code)
         val url = item.getString("browser_download_url")
-        data.put("tag_name","arch-2.5.2-1")
+        data.put("tag_name","arch-2.5.3-1")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
-        data.put("tag_name","v2.5.2")
+        data.put("tag_name","v2.5.3")
         item.put("browser_download_url","https://example.org/$name")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
         item.put("browser_download_url",url).put("digest","invalid")

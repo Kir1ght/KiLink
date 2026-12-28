@@ -1,0 +1,138 @@
+package com.csqtt.client.direct
+
+import android.content.Context
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.StringReader
+import java.net.IDN
+import java.net.Inet6Address
+import java.net.InetAddress
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Portable policy. Only the user's additions travel; the two databases ship with KiLink. */
+internal data class RuRouting(
+    val ip: Boolean = true,
+    val lan: Boolean = true,
+    val proxy: String = "",
+    val direct: String = "",
+) {
+    private fun entries(text: String, title: String): List<String> =
+        text.lineSequence().mapIndexedNotNull { i, raw ->
+            val line = raw.trim()
+            if (line.isEmpty()) null else try {
+                entry(line)
+            } catch (_: IllegalArgumentException) {
+                throw IllegalArgumentException("$title, строка ${i+1}: нужен домен, IP или сеть CIDR.")
+            }
+        }.distinct().toList()
+
+    fun checked(active: Boolean = true): RuRouting {
+        require(proxy.length + direct.length <= 16384) { "Сократите списки до 16 384 символов." }
+        if (!active) return this
+        val all = entries(proxy,"Через VPN") + entries(direct,"Напрямую")
+        require(all.size <= 512 && all.sumOf { it.length } <= 32768) {
+            "Сократите списки до 512 записей и 32 КиБ."
+        }
+        return this
+    }
+
+    fun portable(): JSONObject = JSONObject().put("format","kilink-ru-1").put("ip",ip)
+        .put("lan",lan).put("proxy",proxy).put("direct",direct)
+
+    fun vk(): String {
+        fun ipv4(list: List<String>) = list.filterNot { it.startsWith("ip:") && ':' in it.substring(3) }
+        val bypass = ipv4(entries(direct,"Напрямую")) + "geosite:category-ru"
+        return obj("global" to true, "lan" to lan, "proxy_dns" to true, "block" to JSONArray(),
+            "proxy" to JSONArray(ipv4(entries(proxy,"Через VPN"))),
+            "direct" to JSONArray(if (ip) bypass + "geoip:ru" else bypass)).toString()
+    }
+
+    fun xray(context: Context): JSONArray {
+        val rules = JSONArray()
+        fun add(tag: String, field: String, values: List<String>) {
+            if (values.isNotEmpty()) rules.put(obj("type" to "field", "inboundTag" to JSONArray().put("apps"),
+                "outboundTag" to tag, field to JSONArray(values)))
+        }
+        fun group(tag: String, lines: List<String>, preset: Boolean) {
+            val domains = lines.filter { it.startsWith("domain:") }.toMutableList()
+            val networks = lines.filter { it.startsWith("ip:") }.map { it.substring(3) }.toMutableList()
+            if (preset) {
+                domains += RuAssets.domains(context)
+                if (ip) networks += RuAssets.networks(context)
+                if (lan) networks += listOf("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","fc00::/7","fe80::/10")
+            }
+            add(tag,"domain",domains)
+            add(tag,"ip",networks)
+        }
+        rules.put(obj("type" to "field","inboundTag" to JSONArray().put("apps"),
+            "outboundTag" to "proxy","port" to "53"))
+        group("proxy",entries(proxy,"Через VPN"),false)
+        group("direct",entries(direct,"Напрямую"),true)
+        return rules
+    }
+
+    companion object {
+        fun importDocument(text: String): RuRouting = JsonReader(StringReader(text)).use { reader ->
+            val source = JSONObject()
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val key = reader.nextName()
+                require(!source.has(key))
+                when (key) {
+                    "ip", "lan" -> source.put(key,reader.nextBoolean())
+                    "format", "proxy", "direct" -> {
+                        require(reader.peek() == JsonToken.STRING)
+                        source.put(key,reader.nextString())
+                    }
+                    else -> throw IllegalArgumentException()
+                }
+            }
+            reader.endObject()
+            require(reader.peek() == JsonToken.END_DOCUMENT)
+            parse(source)
+        }
+
+        fun parse(source: JSONObject, active: Boolean = true): RuRouting {
+            require(source.length() == 5 && source.get("format") == "kilink-ru-1")
+            return RuRouting(source.get("ip") as Boolean,source.get("lan") as Boolean,
+                source.get("proxy") as String,source.get("direct") as String).checked(active)
+        }
+
+        private fun entry(raw: String): String {
+            require(raw.length <= 512 && '%' !in raw)
+            if ('/' !in raw && ':' !in raw && !raw.all { it.isDigit() || it == '.' }) {
+                val host = IDN.toASCII(raw.removePrefix("*.").removeSuffix("."), IDN.USE_STD3_ASCII_RULES).lowercase()
+                require(host.length <= 253 && '.' in host && !host.endsWith('.') &&
+                    host.substringAfterLast('.').any { it in 'a'..'z' })
+                return "domain:$host"
+            }
+            val addr = raw.substringBefore('/')
+            // Only numeric literals reach InetAddress. No DNS resolution while editing rules.
+            if (':' in addr) require(addr.matches(Regex("[0-9A-Fa-f:]+")))
+            else require(addr.split('.').let { parts -> parts.size == 4 && parts.all {
+                it.toIntOrNull() in 0..255 && it.toInt().toString() == it
+            } })
+            val parsed = try { InetAddress.getByName(addr) } catch (_: java.net.UnknownHostException) {
+                throw IllegalArgumentException()
+            }
+            require((':' in addr) == (parsed is Inet6Address))
+            val bytes = parsed.address
+            val size = bytes.size * 8
+            val bits = if ('/' in raw) raw.substringAfter('/').toInt() else size
+            require(bits in 0..size && (bits until size).none {
+                bytes[it/8].toInt() and (128 shr (it%8)) != 0
+            })
+            return "ip:$addr/$bits"
+        }
+    }
+}
+
+private object RuAssets {
+    private val cache = mutableMapOf<String,List<String>>()
+    @Synchronized private fun load(ctx: Context, name: String) = cache.getOrPut(name) {
+        ctx.assets.open("geosite/$name.txt").bufferedReader().use { it.readLines() }.also { check(it.isNotEmpty()) }
+    }
+    fun domains(ctx: Context) = load(ctx,"category-ru")
+    fun networks(ctx: Context) = load(ctx,"geoip-ru")
+}

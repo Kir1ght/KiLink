@@ -174,7 +174,7 @@ internal data class ProbeLogin(val port: Int, val secret: String) {
 }
 
 internal fun xrayConfig(node: Node, ip: String, login: ProbeLogin, tun: Boolean = true, downIp: String? = null,
-                        mtu: Int = 1380, uplink: ProbeLogin? = null): String {
+                        mtu: Int = 1380, uplink: ProbeLogin? = null, routes: JSONArray? = null): String {
     val outbound = JSONObject(node.outbound)
     outbound.getJSONObject("settings").put("address",ip)
     if (downIp != null) outbound.getJSONObject("streamSettings").getJSONObject("xhttpSettings")
@@ -194,5 +194,11 @@ internal fun xrayConfig(node: Node, ip: String, login: ProbeLogin, tun: Boolean 
             "address" to "127.0.0.1","port" to uplink.port,"user" to "kilink","pass" to uplink.secret)))
     }
     val config = obj("log" to obj("loglevel" to "none"),"inbounds" to incoming, "outbounds" to outgoing)
+    if (tun && routes != null) {
+        appTun.put("tag","apps").put("sniffing",obj("enabled" to true,"routeOnly" to true,
+            "destOverride" to JSONArray(listOf("http","tls","quic"))))
+        outgoing.put(obj("protocol" to "freedom","tag" to "direct","settings" to JSONObject()))
+        config.put("routing",obj("domainStrategy" to "AsIs","rules" to routes))
+    }
     return config.toString()
 }
