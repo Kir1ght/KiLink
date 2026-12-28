@@ -1,0 +1,12 @@
+[Unit]
+Description=KiLink local web panel
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python -I /usr/lib/kilink/panel.py --background
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target

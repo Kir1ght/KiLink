@@ -34,6 +34,7 @@
     if (!shortcut) return;
     shortcut.textContent = mode === "light" ? "☾" : "☼";
     for (const axis of Object.keys(axes)) document.getElementById(axis).value = choice[axis];
+    window.syncChoices?.();
     const title = axis => document.getElementById(axis).selectedOptions[0].textContent;
     document.getElementById("sampleText").textContent = `${title("palette")} · ${title("material")}`;
     document.getElementById("paletteHint").textContent = choice.palette === "kiri" ?

@@ -131,6 +131,45 @@ class PanelTests(unittest.TestCase):
                 server.shutdown()
                 thread.join(3)
 
+    def test_bookmark_access_requires_local_owner_origin_and_header(self):
+        with panel.LocalServer(0) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            headers = {"Host": server.host, "Origin": "http://" + server.host,
+                       "Content-Type": "application/json", "X-KiLink": "open"}
+
+            def request(**changes):
+                conn = HTTPConnection(server.host, timeout=3)
+                try:
+                    conn.request("POST", "/session", b"", headers | changes)
+                    result = conn.getresponse()
+                    return result.status, result.read()
+                finally:
+                    conn.close()
+            try:
+                self.assertEqual(request(), (200, server.key))
+                for field in headers:
+                    self.assertEqual(request(**{field: "wrong"}), (403, b""))
+                with patch("panel.os.getuid", return_value=os.getuid()+1):
+                    self.assertEqual(request(), (403, b""))
+                with patch("builtins.open", side_effect=PermissionError):
+                    self.assertEqual(request(), (403, b""))
+            finally:
+                server.shutdown()
+                thread.join(3)
+
+    @patch("panel.webbrowser.open")
+    def test_graphical_launcher_opens_bookmark_for_background_service(self, launch):
+        with socket.socket(socket.AF_UNIX) as listener:
+            address = f"\0kilink-background-test-{os.getpid()}"
+            listener.bind(address)
+            listener.listen(1)
+            thread = threading.Thread(target=panel.open_again, args=(listener, None), daemon=True)
+            thread.start()
+            self.assertTrue(panel.reopen(address))
+            thread.join(3)
+            launch.assert_called_once_with("http://127.0.0.1:24980/")
+
     @patch("panel.webbrowser.open")
     def test_reopen_only_launches_local_file(self, launch):
         with socket.socket(socket.AF_UNIX) as listener:
@@ -138,8 +177,11 @@ class PanelTests(unittest.TestCase):
             listener.bind(address)
             listener.listen(1)
             path = Path(__file__).absolute().with_name("open.html")
+            launched = threading.Event()
+            launch.side_effect = lambda _: launched.set()
             thread = threading.Thread(target=panel.open_again, args=(listener, path), daemon=True)
             thread.start()
             self.assertTrue(panel.reopen(address))
             thread.join(3)
+            self.assertTrue(launched.wait(2))
             launch.assert_called_once_with(path.as_uri())

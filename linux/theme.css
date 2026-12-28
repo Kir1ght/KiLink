@@ -114,7 +114,35 @@
   mask:linear-gradient(black 0 0) content-box,linear-gradient(black 0 0);mask-composite:exclude;
 }
 }
-:root[data-material=glass] dialog {background-color:var(--low)}
+:root[data-material=glass] {
+  --frost:color-mix(in srgb,var(--high) 78%,transparent);
+  --edge:inset 0 1px 0 color-mix(in srgb,var(--glint) 62%,transparent);
+  --lens:linear-gradient(138deg,color-mix(in srgb,var(--glint) 18%,transparent),transparent 42%,var(--wash));
+  --field:color-mix(in srgb,var(--mid) 68%,transparent);
+}
+:root[data-material=glass] :is(dialog,.choices,#notice) {
+  background:var(--lens),color-mix(in srgb,var(--high) 96%,transparent);
+  backdrop-filter:blur(var(--blurIntensity)) saturate(140%);
+  box-shadow:var(--edge),var(--dialogShadow);
+}
+:root[data-material=glass] :is(.choice,.file,.modes,#count,input:not([type=checkbox],[type=file]),textarea,
+    button:not(.primary,#face,.remove,.selectNode,.modes button,nav button,#groups button)) {
+  background:var(--lens),var(--frost);
+  box-shadow:var(--edge);
+}
+:root[data-material=glass] :is(button:enabled:not(.primary,#face):hover,.choice[aria-expanded=true],.file:hover) {
+  background:var(--lens),var(--top);
+  border-color:var(--marker);
+}
+:root[data-material=glass] :is(.modes button,#groups button,nav button)[aria-pressed=true],
+:root[data-material=glass] :is(.node .selected,.choices [aria-selected=true]) {
+  background:var(--lens),var(--soft);color:var(--accent);
+  box-shadow:var(--edge),inset 0 0 0 1px var(--line);
+}
+:root[data-material=glass] .primary {
+  background:var(--lens),var(--accent);box-shadow:var(--edge);
+}
 @media(prefers-reduced-transparency:reduce) {
-  :root[data-material=glass] {--surface:var(--mid);--blurIntensity:0px}
+  :root[data-material=glass] {--surface:var(--mid);--blurIntensity:0px;--frost:var(--high);--field:var(--mid)}
+  :root[data-material=glass] :is(dialog,.choices,#notice) {background-color:var(--high)}
 }

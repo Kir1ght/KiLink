@@ -21,21 +21,21 @@ button:active:enabled {transform:translateY(1px)}
 button:disabled,select:disabled,input:disabled {opacity:var(--disabled);cursor:default}
 :focus-visible,.file:focus-within {outline:var(--focus);outline-offset:2px}
 input,select,textarea {width:100%}
-/* Keep native select semantics, keyboard navigation and a native fallback. */
-@supports (appearance:base-select) and selector(::picker(select)) {
-  select,select::picker(select) {appearance:base-select}
-  select {align-items:center;gap:8px}
-  select::picker-icon,select:open {color:var(--accent)}
-  select::picker(select) {
-    margin-block:6px;padding:6px;background:var(--surfaceElevated);color:var(--text);
-    border:var(--hairline);border-radius:var(--controlRadius);box-shadow:var(--dialogShadow);
-    max-height:min(65vh,420px);max-width:95vw;overflow:auto
-  }
-  option {padding:10px 12px;border-radius:var(--radiusSmall);overflow-wrap:anywhere}
-  option:hover,option:focus-visible {background:var(--hover);outline-offset:-2px}
-  option:checked {color:var(--accent);background:var(--soft);font-weight:600}
-  option::checkmark {order:1;margin-left:auto}
-}
+.choice {width:100%;font-weight:450;justify-content:space-between;background:var(--field);gap:14px}
+.choice span {text-overflow:ellipsis;overflow:hidden}
+.choice::after {content:"";flex:none;width:7px;height:7px;margin:0 3px 4px 0;
+  border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.choice[aria-expanded=true] {border-color:var(--accent)}
+.choice[aria-expanded=true]::after {transform:rotate(225deg);margin-bottom:-3px}
+.choices {position:fixed;inset:auto;margin:0;padding:5px;overflow:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;color:var(--text);background:var(--sheen),var(--button);border:var(--hairline);
+  border-radius:var(--controlRadius);box-shadow:var(--dialogShadow)}
+.choices [role=option] {display:flex;justify-content:space-between;align-items:center;gap:10px;
+  padding:10px 12px;border-radius:var(--radiusSmall);overflow-wrap:anywhere;cursor:pointer}
+.choices [aria-selected=true] {background:var(--soft);color:var(--accent);font-weight:600}
+.choices [aria-selected=true]::after {content:"✓"}
+.choices [role=option]:hover,.choices .cursor:not([aria-selected=true]) {background:var(--hover)}
+.choices .cursor {box-shadow:inset 0 0 0 1px var(--marker)}
 input::placeholder,textarea::placeholder {color:var(--muted);opacity:1}
 textarea {display:block;resize:vertical;font:13px/1.5 monospace;margin-top:8px}
 .icon {width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -98,7 +98,7 @@ i {width:9px;height:9px;border-radius:var(--radiusCircle);background:var(--marke
 .sources h3,.columns {text-transform:uppercase;letter-spacing:1.1px;font-size:11px;font-weight:640;color:var(--muted)}
 .sources h3 {margin:3px 10px 13px}
 #groups {overflow-y:auto;max-height:clamp(158px,100vh - 533px,480px)}
-#group {display:none}
+#group,#groupChoice {display:none}
 #groups button {width:100%;background:transparent;border:0;padding:10px;justify-content:flex-start;color:var(--muted);margin-bottom:3px}
 #groups button:hover {background:var(--button)}
 #groups button[aria-pressed=true] {background:var(--soft);color:var(--accent)}
@@ -108,7 +108,7 @@ i {width:9px;height:9px;border-radius:var(--radiusCircle);background:var(--marke
 #manage {width:100%;font-size:13px}
 .servers {min-width:0;padding:17px 19px 10px}
 .filter {gap:8px;margin-bottom:15px}
-.filter select {width:auto;max-width:180px}
+.filter :is(select,.choice) {width:auto;max-width:180px}
 .search {position:relative;margin:0;min-width:100px;flex:1}
 .search input {margin:0;padding-left:36px}
 .search svg {position:absolute;left:11px;color:var(--muted)}
@@ -149,7 +149,7 @@ aside:not(.sources) {display:grid;gap:16px;align-content:start}
 .appearance {display:grid;grid-template-columns:1.75fr 1fr;gap:24px;align-items:center;margin-bottom:16px}
 .themeFields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .themeFields label {margin:14px 0 0;color:var(--muted)}
-.themeFields select {display:flex;margin-top:6px;color:var(--text)}
+.themeFields :is(select,.choice) {display:flex;margin-top:6px;color:var(--text)}
 .sample {display:flex;align-items:center;gap:14px;padding:16px;background-color:var(--field)}
 .sample p {font-size:13px;margin:4px 0 0}
 .sample b {margin-left:auto;background:var(--accent);color:var(--ink);border-radius:var(--radiusPill);padding:7px 13px}
@@ -161,7 +161,7 @@ aside:not(.sources) {display:grid;gap:16px;align-content:start}
   .appearance {padding:16px}
   .themeFields {grid-template-columns:minmax(0,1fr);gap:8px;margin-top:12px}
   .themeFields label {display:grid;grid-template-columns:40% minmax(0,1fr);align-items:center;margin:0}
-  .themeFields select {margin:0}
+  .themeFields :is(select,.choice) {margin:0}
   .sample {padding:12px;gap:10px}
 }
 summary {color:var(--accent);font-weight:600;margin:16px 0 0}
@@ -223,7 +223,7 @@ body.busy {cursor:progress}
   .grid,.vkgrid,.library {grid-template-columns:minmax(0,1fr)}
   .sources {padding:12px 16px;border:0;border-bottom:var(--hairline);display:flex;gap:10px;align-items:center}
   #groups,.sources h3,#feedInfo {display:none}
-  #group {display:block;flex:1}
+  #group,#groupChoice {display:flex;flex:1}
   #feed {padding:0;border:0;margin:0}
   .servers {padding:14px}
   .modes button {padding:7px 10px}
@@ -249,7 +249,7 @@ body.busy {cursor:progress}
   .sources {padding:10px}
   .servers {padding:10px}
   .filter {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));font-size:13px;margin-bottom:9px}
-  .filter select {width:100%;max-width:none}
+  .filter :is(select,.choice) {width:100%;max-width:none}
   .filter button {padding:8px 4px}
   .columns {display:none}
   .selectNode {grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;padding:10px 6px}

@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const key = location.hash.slice(1) || sessionStorage.getItem("panel");
-if (key) sessionStorage.setItem("panel", key);
+let key = location.hash.slice(1);
+sessionStorage.removeItem("panel");
 history.replaceState(null, "", "/");
 const names = {auto:"Auto", direct:"Direct", vk:"VK Calls"};
 let profile = {}, service = {}, mode = "auto", pending = false, busy = false, polling = false;
@@ -114,17 +114,29 @@ function message(text, error=false, hold=false) {
   $("notice").hidden = !text;
   if (!hold) messageTimer = setTimeout(()=> $("notice").hidden = true, error ? 8500 : 4400);
 }
+async function openSession() {
+  const response=await fetch("/session", {method:"POST",cache:"no-store",signal:AbortSignal.timeout(6000),
+    headers:{"Content-Type":"application/json","X-KiLink":"open"}});
+  if (!response.ok) return false;
+  key=await response.text();
+  return true;
+}
 async function api(action, fields={}) {
-  if (!key) throw Error("Откройте KiLink из меню приложений.");
   let result;
   try {
+    if (!key && !await openSession()) throw Error();
     const response = await fetch("/api", {method:"POST", cache:"no-store",
       signal:["traffic","status","phase"].includes(action) ? AbortSignal.timeout(12000) : undefined,
       headers:{"Content-Type":"application/json","X-KiLink":key},body:JSON.stringify({action,...fields})});
+    if (response.status===403 && await openSession()) {
+      // The service lost its in-memory edits. Reload the profile instead of replaying commands.
+      location.reload();
+      throw Error();
+    }
     if (!response.ok) throw Error();
     result = await response.json();
   } catch {
-    throw Error("Панель недоступна. Откройте KiLink заново из меню приложений.");
+    throw Error("Проверяем связь с панелью. Если она не восстановится, выполните systemctl --user restart kilink-panel.service.");
   }
   if (result.error==="Неизвестная команда.") throw Error("После обновления выполните kilink --close-panel, затем kilink.");
   if (result.error) throw Error(result.error);
@@ -317,6 +329,7 @@ function render() {
   $("logout").hidden=!profile.account;
   if (profile.client && !$("client").value) $("client").value=profile.client;
   renderStatus();
+  syncChoices();
 }
 // Poll only the tiny status file while Xray/VK is warming up. Ignore stale replies across actions.
 function schedulePhase() {

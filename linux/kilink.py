@@ -771,6 +771,7 @@ def close_panel():
     """Only stop this user's installed panel, never the service or a reused PID."""
     if os.geteuid() == 0:
         raise SystemExit("Запустите kilink --close-panel без sudo.")
+    subprocess.run(["/usr/bin/systemctl", "--user", "stop", "kilink-panel.service"], check=False)
     for path in Path("/proc").iterdir():
         if not path.name.isdecimal():
             continue

@@ -48,6 +48,7 @@ CLIENT_ERRORS = (ValueError, KeyError, TypeError, IndexError, AttributeError, Re
 SYSTEM_ERRORS = (OSError, HTTPException, subprocess.SubprocessError)
 ASSETS = {"/": ("index.html", "text/html"), "/panel.js": ("panel.js", "text/javascript"),
           "/theme.js": ("theme.js", "text/javascript"), "/theme.css": ("theme.css", "text/css"),
+          "/choices.js": ("choices.js", "text/javascript"),
           "/panel.css": ("panel.css", "text/css"), "/kiri_expression.png": ("kiri_expression.png", "image/png")}
 
 
@@ -413,6 +414,25 @@ class Panel:
         return self.edit(action, data)
 
 
+def browser_owned_by_user(conn):
+    """Look up the *client* side of the established loopback pair in this namespace."""
+    host, port = conn.getsockname()
+    peer, source = conn.getpeername()
+    if host != "127.0.0.1" or peer != host:
+        return False
+    # Browsers may connect using an IPv4-mapped IPv6 socket.
+    for table, addr in (("tcp", "0100007F"), ("tcp6", "0000000000000000FFFF00000100007F")):
+        try:
+            with open("/proc/self/net/" + table, encoding="ascii") as sockets:
+                for row in sockets:
+                    fields = row.split()
+                    if len(fields) >= 10 and fields[1:4] == [f"{addr}:{source:04X}", f"{addr}:{port:04X}", "01"]:
+                        return fields[7] == str(os.getuid()) and fields[9] != "0"
+        except OSError:
+            continue
+    return False
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         # A callback URL may include a temporary OAuth code.
@@ -457,11 +477,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, self.server.assets[name] if name in self.server.assets else (ROOT / name).read_bytes(), mime)
 
     def do_POST(self):
-        if (self.path != "/api" or not self.host_ok()
+        if (not self.host_ok()
                 or self.headers.get_all("Origin") != ["http://" + self.server.host]
                 or self.headers.get_content_type() != "application/json"
-                or not secrets.compare_digest(self.headers.get("X-KiLink", "").encode(), self.server.key)
                 or self.headers.get("Transfer-Encoding")):
+            return self.send(403)
+        if self.path == "/session":
+            if (self.headers.get_all("X-KiLink") != ["open"] or not browser_owned_by_user(self.connection)):
+                return self.send(403)
+            return self.send(200, self.server.key)
+        if self.path != "/api" or not secrets.compare_digest(self.headers.get("X-KiLink", "").encode(), self.server.key):
             return self.send(403)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -501,19 +526,29 @@ def same_user(conn):
 
 
 def reopen(address):
-    # Ask the existing process to launch its own private file. Never pass the key.
+    # A user service may have started before DISPLAY was available. In that case
+    # launch the bookmark from this graphical process without exchanging secrets.
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.settimeout(3)
         conn.connect(address)
-        return same_user(conn) and conn.recv(1) == b"1"
+        if not same_user(conn):
+            return False
+        reply = conn.recv(1)
+        if reply == b"2":
+            webbrowser.open("http://127.0.0.1:24980/")
+            return True
+        return reply == b"1"
 
 
 def open_again(listener, start):
     conn, _ = listener.accept()
     with conn:
         if same_user(conn):
+            if start is None:
+                conn.sendall(b"2")
+                return
             conn.sendall(b"1")
-            webbrowser.open(start.as_uri())
+            threading.Thread(target=webbrowser.open, args=(start.as_uri(),), daemon=True).start()
 
 
 def serve(server, listener, start):
@@ -533,10 +568,13 @@ def serve(server, listener, start):
 def main():
     if os.geteuid() == 0:
         raise SystemExit("Запустите kilink без sudo.")
+    background = sys.argv[1:] == ["--background"]
     address = f"\0kilink-panel-{os.getuid()}"
     try:
         server = LocalServer()
     except OSError:
+        if background:
+            raise SystemExit("Не удалось открыть локальный порт KiLink.") from None
         try:
             if reopen(address):
                 print("Открыта действующая панель KiLink.")
@@ -555,11 +593,11 @@ def main():
         start = Path(directory) / "open.html"
         address = f"http://{server.host}/#{server.key.decode()}"
         start.write_text(f'<meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url={address}">')
-        print("KiLink · локальная панель. Для повторного открытия:", start.as_uri(), flush=True)
-        print("Ctrl+C закрывает панель, VPN продолжает работу.")
         try:
-            webbrowser.open(start.as_uri())
-            serve(server, listener, start)
+            if not background:
+                print("KiLink · http://127.0.0.1:24980 · Ctrl+C закрывает панель, VPN продолжает работу.")
+                webbrowser.open(start.as_uri())
+            serve(server, listener, None if background else start)
         except KeyboardInterrupt:
             pass
 

@@ -17,7 +17,7 @@ SYSTEMCTL = "/usr/bin/systemctl"
 MODES = ("auto", "direct", "vk")
 LIMIT = 1024 * 1024
 CLIENTS = {
-    "auto": "KiLink/2.5.1",
+    "auto": "KiLink/2.5.2",
     "v2ray": "v2rayNG/1.10.0",
     "clash": "Clash.Meta/1.19.0",
     "singbox": "sing-box/1.12.0",
@@ -212,6 +212,10 @@ def privileged(command, request=None):
             raise Notice("В профиле остался пример. Укажите свой сервер.")
         if b"--init" in result.stderr:
             raise Notice("Профиль ещё не создан. Откройте профиль и сохраните параметры.")
+        if not gui and not os.isatty(0):
+            raise Notice("Нет доступа к окну sudo. В графическом терминале выполните systemctl --user "
+                         "import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY и затем "
+                         "systemctl --user restart kilink-panel.service.")
         raise Notice("Команда отменена или недоступна. Проверьте права sudo и параметры профиля.")
     if request:
         response = json.loads(result.stdout)
