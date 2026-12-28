@@ -6,7 +6,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 val V2Typography = Typography(
-    // TT Travels Next — screen titles, hero text, versions.
+    // Screen titles, hero text and versions.
     displayLarge = TextStyle(
         fontFamily = V2DisplayFamily,
         fontWeight = FontWeight.Bold,
@@ -53,7 +53,7 @@ val V2Typography = Typography(
         fontSize = 18.sp,
         lineHeight = 24.sp,
     ),
-    // Card and row titles (Nunito Bold).
+    // Card and row titles.
     titleMedium = TextStyle(
         fontFamily = V2BodyFamily,
         fontWeight = FontWeight.Bold,

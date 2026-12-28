@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,7 +33,7 @@ internal fun WifiAutoPauseInfoDialog(onDismiss: () -> Unit) {
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(0.92f),
         ) {

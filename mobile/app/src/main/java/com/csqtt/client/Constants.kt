@@ -172,9 +172,6 @@ object CsqttConstants {
         const val MODE_SYSTEM = "system"
         const val MODE_DARK = "dark"
         const val MODE_LIGHT = "light"
-        const val PALETTE_INDIGO = "indigo"
-        const val PALETTE_ESPRESSO = "espresso"
-        const val PALETTE_FOREST = "forest"
     }
 
     object Links {

@@ -4,7 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.csqtt.client.CsqttApplication
-import com.csqtt.client.ui.v2.design.CsqttV2Theme
+import com.csqtt.client.ui.v2.design.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -80,7 +80,7 @@ class SubscriptionManagerTest {
         assertTrue(disabled.nodes.isEmpty())
         assertEquals(1,disabled.storedCount)
         compose.setContent {
-            CsqttV2Theme(themePalette = "focsq") {
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 androidx.compose.foundation.layout.Column { SubscriptionRow(restarted,disabled,false) }
             }
         }

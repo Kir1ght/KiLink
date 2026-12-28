@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,7 +50,7 @@ internal fun ServerCheckDialog(
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp,
         ) {
             Column(
@@ -100,7 +101,7 @@ internal fun ServerCheckDialog(
                                     onClick = { onChoose(index) },
                                     modifier = modifier,
                                     shape = CsqttShapes.Pill,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                    border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.error),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                 ) { Text(choice.title, fontWeight = FontWeight.Bold) }
                             }

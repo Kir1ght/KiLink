@@ -10,7 +10,9 @@ import android.webkit.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.csqtt.client.ui.v2.design.Appearance
+import com.csqtt.client.ui.v2.design.CsqttV2Theme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -138,7 +140,8 @@ class ManlCaptchaActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            val look by remember { SettingsStore(applicationContext) }.appearance.collectAsStateWithLifecycle(Appearance())
+            CsqttV2Theme(look) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier.align(Alignment.Center),

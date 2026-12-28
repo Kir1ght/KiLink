@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import com.csqtt.client.ui.legacy.appSectionCardBorderColor
@@ -34,7 +35,7 @@ internal fun UninstallConfirmDialog(title: String, text: String, onDismiss: () -
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp
         ) {
             Column(
@@ -73,7 +74,7 @@ internal fun UninstallConfirmDialog(title: String, text: String, onDismiss: () -
                     shape = CsqttShapes.Control,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.error,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Subtle)
                     )
                 )
                 Row(

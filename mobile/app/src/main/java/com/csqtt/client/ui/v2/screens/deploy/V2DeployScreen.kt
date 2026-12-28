@@ -2,6 +2,7 @@
 
 package com.csqtt.client.ui.v2.screens.deploy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -38,7 +39,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -126,7 +126,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import com.csqtt.client.ui.v2.components.V2TopBar
 import com.csqtt.client.ui.v2.design.V2BodyFamily
 import com.csqtt.client.ui.v2.design.V2DisplayFamily
-import com.csqtt.client.ui.v2.design.V2Palette
 import com.csqtt.client.ui.v2.design.V2Shapes
 import com.csqtt.client.ui.v2.design.V2Sizes
 import com.csqtt.client.ui.v2.design.V2Spacing
@@ -1333,10 +1332,11 @@ fun V2DeployScreen(
                             expanded = showServerMenu,
                             onDismissRequest = { showServerMenu = false },
                             modifier = Modifier.widthIn(min = 280.dp, max = 320.dp),
-                            shape = RoundedCornerShape(20.dp),
-                            containerColor = colors.bottomSurface,
+                            shape = V2Shapes.Card,
+                            containerColor = colors.surfaceElevated,
                             tonalElevation = 0.dp,
-                            shadowElevation = 18.dp,
+                            shadowElevation = V2Theme.surfaces.elevation,
+                            border = V2Theme.surfaces.border,
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1435,7 +1435,7 @@ fun V2DeployScreen(
                                     fontFamily = V2BodyFamily,
                                     fontSize = 14.sp,
                                 ),
-                                color = colors.textMuted,
+                                color = colors.textSecondary,
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -1566,7 +1566,7 @@ fun V2DeployScreen(
                                                     Icon(
                                                         imageVector = Icons.Filled.MoreVert,
                                                         contentDescription = "Действия с сервером",
-                                                        tint = if (actionsBusy) colors.textMuted else colors.textPrimary,
+                                                        tint = if (actionsBusy) colors.textSecondary else colors.textPrimary,
                                                         modifier = Modifier.size(24.dp),
                                                     )
                                                 }
@@ -1576,10 +1576,11 @@ fun V2DeployScreen(
                                                 expanded = showActionsMenu,
                                                 onDismissRequest = { showActionsMenu = false },
                                                 modifier = Modifier.widthIn(min = 280.dp, max = 320.dp),
-                                                shape = RoundedCornerShape(20.dp),
-                                                containerColor = colors.bottomSurface,
+                                                shape = V2Shapes.Card,
+                                                containerColor = colors.surfaceElevated,
                                                 tonalElevation = 0.dp,
-                                                shadowElevation = 18.dp,
+                                                shadowElevation = V2Theme.surfaces.elevation,
+                                                border = V2Theme.surfaces.border,
                                             ) {
                                                 Column(
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -2081,7 +2082,7 @@ private fun V2CompactServerCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = "Открыть сервер",
-                    tint = colors.textMuted,
+                    tint = colors.textSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -2197,7 +2198,7 @@ private fun V2ServerItemCard(
                 Icon(
                     imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                     contentDescription = if (expanded) "Свернуть" else "Развернуть",
-                    tint = colors.textMuted,
+                    tint = colors.textSecondary,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -2238,7 +2239,7 @@ private fun V2ServerItemCard(
 
             if (expanded) {
                 OverviewRow("Веб-панель", panelStatus(panelAvailable), colors.textPrimary)
-                OverviewRow("Учётные данные", credentialsStatus(webLogin,webPass), colors.textMuted)
+                OverviewRow("Учётные данные", credentialsStatus(webLogin,webPass), colors.textSecondary)
             }
             AnimatedVisibility(
                 visible = expanded && (isInspecting || result != null),
@@ -2249,7 +2250,7 @@ private fun V2ServerItemCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(V2Shapes.Field)
                             .background(colors.field)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart,
@@ -2268,7 +2269,7 @@ private fun V2ServerItemCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(V2Shapes.Field)
                                 .background(colors.field)
                                 .padding(12.dp),
                         ) {
@@ -2311,7 +2312,7 @@ private fun V2IpPill(
     Row(
         modifier = modifier
             .clip(V2Shapes.Pill)
-            .background(V2Palette.InkDark)
+            .background(V2Theme.colors.accent)
             .then(
                 if (onCopy != null) {
                     Modifier.clickable(
@@ -2328,7 +2329,7 @@ private fun V2IpPill(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(V2Palette.OnInkDark),
+                .background(V2Theme.colors.onAccent),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -2338,7 +2339,7 @@ private fun V2IpPill(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.sp,
                 ),
-                color = V2Palette.InkDark,
+                color = V2Theme.colors.accent,
                 modifier = Modifier.offset(x = (-0.5).dp),
             )
         }
@@ -2349,7 +2350,7 @@ private fun V2IpPill(
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
             ),
-            color = V2Palette.OnInkDark,
+            color = V2Theme.colors.onAccent,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -2357,7 +2358,7 @@ private fun V2IpPill(
             Icon(
                 imageVector = Icons.Filled.ContentCopy,
                 contentDescription = null,
-                tint = V2Palette.OnInkDark.copy(alpha = 0.55f),
+                tint = V2Theme.colors.onAccent.copy(alpha = Emphasis.Disabled),
                 modifier = Modifier.size(13.dp),
             )
         }
@@ -2385,7 +2386,7 @@ private fun V2StatusPill(
                 modifier = Modifier
                     .size(9.dp)
                     .clip(CircleShape)
-                    .background(if (configured) colors.accent else colors.textMuted),
+                    .background(if (configured) colors.accent else colors.textSecondary),
             )
             Text(
                 text = if (configured) "Развёрнут" else "Не развёрнут",
@@ -2394,7 +2395,7 @@ private fun V2StatusPill(
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                 ),
-                color = if (configured) colors.textPrimary else colors.textMuted,
+                color = if (configured) colors.textPrimary else colors.textSecondary,
                 maxLines = 1,
             )
         }
@@ -2489,7 +2490,7 @@ private fun V2OpenPanelPill(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = null,
-                    tint = if (active) colors.bottomSurface else colors.textMuted,
+                    tint = if (active) colors.bottomSurface else colors.textSecondary,
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -2500,7 +2501,7 @@ private fun V2OpenPanelPill(
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                 ),
-                color = if (active) colors.textPrimary else colors.textMuted,
+                color = if (active) colors.textPrimary else colors.textSecondary,
                 maxLines = 1,
             )
         }
@@ -2543,7 +2544,7 @@ private fun V2DeployProgressCard(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(V2Shapes.Pill)
-                        .background(colors.accent.copy(alpha = 0.14f)),
+                        .background(colors.accent.copy(alpha = Emphasis.Tint)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -2581,7 +2582,7 @@ private fun V2DeployProgressCard(
                     .height(6.dp)
                     .clip(V2Shapes.Pill),
                 color = colors.accent,
-                trackColor = colors.outline.copy(alpha = 0.35f),
+                trackColor = colors.borderSubtle.copy(alpha = Emphasis.Disabled),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2595,7 +2596,7 @@ private fun V2DeployProgressCard(
                         fontFamily = V2BodyFamily,
                         fontSize = 11.sp,
                     ),
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                 )
                 V2PillButton(
                     text = "Отменить",
@@ -2627,7 +2628,7 @@ private fun V2DeployResultCard(
     V2Card(
         modifier = Modifier.fillMaxWidth(),
         shape = V2Shapes.Hero,
-        color = tint.copy(alpha = 0.12f),
+        color = tint.copy(alpha = Emphasis.Tint),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
     ) {
         Row(
@@ -2709,7 +2710,7 @@ private fun V2ServerStateBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(V2Shapes.Field)
             .background(colors.field)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2761,7 +2762,7 @@ private fun V2ServerStateBlock(
         OverviewRow(
             label = "Проверено",
             value = time.ifBlank { "—" },
-            valueColor = colors.textMuted,
+            valueColor = colors.textSecondary,
         )
 
     }
@@ -2798,7 +2799,7 @@ private fun OverviewRow(
             text = label,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = V2BodyFamily),
-            color = colors.textMuted,
+            color = colors.textSecondary,
         )
         Text(
             text = value,
@@ -2839,14 +2840,14 @@ private fun V2DeployActionMenuItem(
 ) {
     val colors = V2Theme.colors
     val titleColor = when {
-        !enabled -> colors.textMuted
+        !enabled -> colors.textSecondary
         tint != null -> tint
         else -> colors.textPrimary
     }
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(14.dp),
+        shape = V2Shapes.Field,
         color = Color.Transparent,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -2867,7 +2868,7 @@ private fun V2DeployActionMenuItem(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) (tint ?: colors.accent) else colors.textMuted,
+                    tint = if (enabled) (tint ?: colors.accent) else colors.textSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -2887,7 +2888,7 @@ private fun V2DeployActionMenuItem(
                         fontFamily = V2BodyFamily,
                         fontSize = 12.sp,
                     ),
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                 )
             }
         }

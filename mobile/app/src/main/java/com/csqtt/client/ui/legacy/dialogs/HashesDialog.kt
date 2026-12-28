@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
 import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import com.csqtt.client.ui.legacy.appSectionCardBorderColor
@@ -18,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +62,7 @@ fun HashesDialog(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val hashes = listOf(h1, h2, h3, h4, h5, h6)
-    val validBorder = if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
+    val validBorder = V2Theme.colors.success
 
     fun updateHash(index: Int, raw: String) {
         val cleaned = stripVkUrlStatic(raw.filter { it != ' ' && it != '\n' && it != '\r' })
@@ -98,7 +99,7 @@ fun HashesDialog(
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(0.92f),
         ) {
@@ -245,7 +246,7 @@ fun HashesDialog(
                     modifier = Modifier.fillMaxWidth().height(CsqttSizes.ControlHeight),
                     enabled = !isChecking && hashes.any { it.isNotBlank() },
                     shape = CsqttShapes.Pill,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.primary),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                 ) {
                     Text(

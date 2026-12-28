@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -22,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.csqtt.client.CSQTTColors
 import com.csqtt.client.CsqttConstants
 import com.csqtt.client.R
 import com.csqtt.client.showRaisedToast
@@ -62,7 +63,7 @@ fun SupportDeveloperDialog(
         Surface(
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(0.92f)
         ) {
@@ -105,8 +106,8 @@ fun SupportDeveloperDialog(
                         .height(52.dp),
                     shape = CsqttShapes.Pill,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CSQTTColors.telegram,
-                        contentColor = Color.White
+                        containerColor = V2Theme.colors.accent,
+                        contentColor = V2Theme.colors.onAccent
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp)
                 ) {
@@ -124,7 +125,7 @@ fun SupportDeveloperDialog(
                             text = "t.me/amurcanov_telegram",
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            color = Color.White
+                            color = V2Theme.colors.onAccent
                         )
                     }
                 }
@@ -136,15 +137,15 @@ fun SupportDeveloperDialog(
                         .height(52.dp),
                     shape = CsqttShapes.Pill,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF1E293B),
-                        contentColor = Color.White
+                        containerColor = V2Theme.colors.accent,
+                        contentColor = V2Theme.colors.onAccent
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp)
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_crypto_logo),
                         contentDescription = "CRYPTO",
-                        tint = Color.White,
+                        tint = V2Theme.colors.onAccent,
                         modifier = Modifier.height(28.dp)
                     )
                 }

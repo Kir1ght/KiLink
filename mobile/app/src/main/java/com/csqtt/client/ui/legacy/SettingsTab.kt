@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
 import com.csqtt.client.showRaisedToast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -97,6 +99,7 @@ internal fun SettingsTabContent(
     validationRequest: Int,
     onVkAuthRequested: () -> Unit,
 ) {
+    val indicatorColors = V2Theme.colors
     val workersPerHash = remember(settingsStore) {
         settingsStore.workersPerHash
         .map<Int, Int?> { it }
@@ -552,7 +555,7 @@ internal fun SettingsTabContent(
                         shape = CsqttShapes.Control,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Subtle),
                         )
                     )
 
@@ -638,7 +641,7 @@ internal fun SettingsTabContent(
                                 shape = CsqttShapes.Control,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Subtle),
                                 ),
                             )
                             OutlinedTextField(
@@ -671,7 +674,7 @@ internal fun SettingsTabContent(
                                 shape = CsqttShapes.Control,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Subtle),
                                 ),
                             )
                         }
@@ -704,7 +707,7 @@ internal fun SettingsTabContent(
                             shape = CsqttShapes.Control,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Subtle),
                             ),
                         )
                     }
@@ -742,9 +745,9 @@ internal fun SettingsTabContent(
                     enabled = true,
                     indicatorProvider = { mode ->
                         when (mode) {
-                            CsqttConstants.VkAuth.MODE_CAPTCHA -> ModeIndicator(progress = 0.30f, color = Color(0xFFE53935))
-                            CsqttConstants.VkAuth.MODE_CALLS -> ModeIndicator(progress = 0.78f, color = Color(0xFF43A047))
-                            CsqttConstants.VkAuth.MODE_AUTO_JS -> ModeIndicator(progress = 1.0f, color = Color(0xFF1475FD))
+                            CsqttConstants.VkAuth.MODE_CAPTCHA -> ModeIndicator(progress = 0.30f, color = indicatorColors.error)
+                            CsqttConstants.VkAuth.MODE_CALLS -> ModeIndicator(progress = 0.78f, color = indicatorColors.success)
+                            CsqttConstants.VkAuth.MODE_AUTO_JS -> ModeIndicator(progress = 1.0f, color = indicatorColors.accent)
                             else -> null
                         }
                     },
@@ -764,9 +767,9 @@ internal fun SettingsTabContent(
                     enabled = true,
                     indicatorProvider = { mode ->
                         when (mode) {
-                            CsqttConstants.SrtpMode.WRAP -> ModeIndicator(progress = 0.5f, color = Color(0xFF43A047))
-                            CsqttConstants.SrtpMode.DTLS -> ModeIndicator(progress = 1.0f, color = Color(0xFF43A047))
-                            CsqttConstants.SrtpMode.AUTO -> ModeIndicator(progress = 1.0f, color = Color(0xFF1475FD))
+                            CsqttConstants.SrtpMode.WRAP -> ModeIndicator(progress = 0.5f, color = indicatorColors.success)
+                            CsqttConstants.SrtpMode.DTLS -> ModeIndicator(progress = 1.0f, color = indicatorColors.success)
+                            CsqttConstants.SrtpMode.AUTO -> ModeIndicator(progress = 1.0f, color = indicatorColors.accent)
                             else -> null
                         }
                     },
@@ -787,11 +790,11 @@ internal fun SettingsTabContent(
                         when (transport) {
                             CsqttConstants.Tunnel.DEFAULT_TURN_TRANSPORT -> ModeIndicator(
                                 progress = 1.0f,
-                                color = Color(0xFF1475FD),
+                                color = indicatorColors.accent,
                             )
                             CsqttConstants.Tunnel.TURN_TRANSPORT_TCP_TLS -> ModeIndicator(
                                 progress = 0.70f,
-                                color = Color(0xFF43A047),
+                                color = indicatorColors.success,
                             )
                             else -> null
                         }
@@ -823,7 +826,7 @@ internal fun SettingsTabContent(
                     Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled)
                         )
 
                         Row(
@@ -864,7 +867,7 @@ internal fun SettingsTabContent(
                             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                 HorizontalDivider(
                                     modifier = Modifier.padding(vertical = 4.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled)
                                 )
 
                                 Row(
@@ -900,7 +903,7 @@ internal fun SettingsTabContent(
 
                                 HorizontalDivider(
                                     modifier = Modifier.padding(vertical = 4.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled)
                                 )
 
                                 Row(
@@ -964,7 +967,7 @@ internal fun SettingsTabContent(
                     ),
                     border = BorderStroke(
                         1.dp,
-                        if (passwordRequiredError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                        if (passwordRequiredError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled),
                     ),
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
@@ -972,7 +975,7 @@ internal fun SettingsTabContent(
                         imageVector = Icons.Default.Key,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = Color.Black,
+                        tint = V2Theme.colors.onAccent,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("Авторизация", fontWeight = FontWeight.Bold, maxLines = 1)
@@ -1065,7 +1068,7 @@ private fun VkHashAuthControls(
                 disabledContainerColor = Color.Transparent,
                 disabledContentColor = MaterialTheme.colorScheme.primary,
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.primary),
             contentPadding = PaddingValues(horizontal = 10.dp),
         ) {
             Text("Из ссылки", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -1080,9 +1083,9 @@ private fun VkHashAuthControls(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 disabledContainerColor = Color.Transparent,
-                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = Emphasis.Disabled),
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled)),
             contentPadding = PaddingValues(horizontal = 10.dp),
         ) {
             Text("Активно", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -1096,7 +1099,7 @@ private fun VkHashAuthControls(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.error),
             contentPadding = PaddingValues(horizontal = 14.dp),
         ) {
             Text("Вход", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -1157,7 +1160,7 @@ private fun VkHashModeControls(
                 border = BorderStroke(
                     1.dp,
                     if (hasInputHashErrors) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled)
                 )
             ) {
                 Icon(Icons.Filled.Phone, null, Modifier.size(18.dp))
@@ -1178,7 +1181,7 @@ private fun VkHashModeControls(
                     disabledContainerColor = Color.Transparent,
                     disabledContentColor = MaterialTheme.colorScheme.primary,
                 ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.primary),
             ) {
                 Icon(Icons.Filled.Link, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -1194,7 +1197,7 @@ private fun VkHashModeControls(
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled)),
             ) {
                 Icon(Icons.Filled.CheckCircle, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(8.dp))
@@ -1209,7 +1212,7 @@ private fun VkHashModeControls(
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.error,
                 ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.error),
             ) {
                 Icon(Icons.AutoMirrored.Filled.Login, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -1222,8 +1225,8 @@ private fun VkHashModeControls(
                 modifier = Modifier.fillMaxWidth().height(CsqttSizes.ControlHeight),
                 shape = CsqttShapes.Pill,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF1475FD),
-                    contentColor = Color.White,
+                    containerColor = V2Theme.colors.accent,
+                    contentColor = V2Theme.colors.onAccent,
                 ),
             ) {
                 Icon(Icons.AutoMirrored.Filled.Login, null, Modifier.size(18.dp))
@@ -1241,6 +1244,7 @@ private fun VkHashModeControls(
         }
     }
 
+    val indicatorColors = V2Theme.colors
     CompactDropdownSetting(
         title = "Режим хешей",
         selectedKey = if (!manualAllowed && savedHashMode == CsqttConstants.VkAutoHash.MODE_MANUAL) {
@@ -1256,9 +1260,9 @@ private fun VkHashModeControls(
         enabled = true,
         indicatorProvider = { mode ->
             when (mode) {
-                CsqttConstants.VkAutoHash.MODE_MANUAL -> ModeIndicator(progress = 0.78f, color = Color(0xFF43A047))
-                CsqttConstants.VkAutoHash.MODE_AUTO_API -> ModeIndicator(progress = 1.0f, color = Color(0xFF1475FD))
-                CsqttConstants.VkAutoHash.MODE_AUTO_JS -> ModeIndicator(progress = 1.0f, color = Color(0xFF1475FD))
+                CsqttConstants.VkAutoHash.MODE_MANUAL -> ModeIndicator(progress = 0.78f, color = indicatorColors.success)
+                CsqttConstants.VkAutoHash.MODE_AUTO_API -> ModeIndicator(progress = 1.0f, color = indicatorColors.accent)
+                CsqttConstants.VkAutoHash.MODE_AUTO_JS -> ModeIndicator(progress = 1.0f, color = indicatorColors.accent)
                 else -> null
             }
         },

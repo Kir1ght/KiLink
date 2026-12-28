@@ -342,7 +342,7 @@ fun V2EditProfileModal(
             Text(
                 text = "Загрузка…",
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
+                color = colors.textSecondary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = V2Spacing.Xxl),
@@ -421,7 +421,7 @@ fun V2EditProfileModal(
                         else -> "VK-данные будут взяты из настроек профиля"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                 )
             }
             Row(
@@ -443,7 +443,7 @@ fun V2EditProfileModal(
                         Icons.Outlined.Visibility
                     },
                     contentDescription = null,
-                    tint = colors.textMuted,
+                    tint = colors.textSecondary,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
@@ -474,7 +474,7 @@ fun V2EditProfileModal(
                         "$effectiveHashCount хеш(ей) × ${CsqttConstants.Tunnel.WORKERS_PER_VK_HASH} = до $workersCap потоков"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
+                color = colors.textSecondary,
             )
         }
     }

@@ -54,7 +54,6 @@ import com.csqtt.client.ui.legacy.components.CsqttSettingRow
 import com.csqtt.client.ui.legacy.design.CsqttShapes
 import com.csqtt.client.ui.legacy.design.CsqttSizes
 import com.csqtt.client.ui.legacy.design.CsqttSpacing
-import com.csqtt.client.ui.legacy.design.CsqttTheme
 import com.csqtt.client.ui.legacy.utils.TUNNEL_PASSWORD_RULE
 import com.csqtt.client.ui.legacy.utils.isValidTunnelPassword
 import kotlinx.coroutines.CancellationException

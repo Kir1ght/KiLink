@@ -7,7 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.graphics.toArgb
+import com.csqtt.client.widgetColors
 import com.csqtt.client.MainActivity
 import com.csqtt.client.R
 import com.csqtt.client.TunnelManager
@@ -48,6 +49,11 @@ class ModeWidgetProvider : AppWidgetProvider() {
     companion object {
         private var observer: Job? = null
 
+        fun repaint(context: Context) {
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            render(context, manager, manager.getAppWidgetIds(ComponentName(context, ModeWidgetProvider::class.java)), captions())
+        }
+
         // Called on the main thread at process startup and when a widget is added.
         fun observe(context: Context) {
             if (observer?.isActive == true) return
@@ -80,6 +86,8 @@ class ModeWidgetProvider : AppWidgetProvider() {
         private fun render(context: Context, manager: AppWidgetManager, ids: IntArray, labels: Map<QuickTile, Int>) {
             if (ids.isEmpty()) return
             val views = RemoteViews(context.packageName, R.layout.modes_widget)
+            val colors = context.widgetColors()
+            views.setInt(R.id.modes_container, "setBackgroundColor", colors.surface.toArgb())
             for ((tile, label) in labels) {
                 val id = when (tile) {
                     QuickTile.VK -> R.id.modes_vk
@@ -90,9 +98,9 @@ class ModeWidgetProvider : AppWidgetProvider() {
                 val caption = context.getString(label)
                 views.setTextViewText(id, context.getString(R.string.modes_widget_cell, title, caption))
                 views.setContentDescription(id, context.getString(R.string.modes_widget_open, title, caption))
-                val color = if (label == R.string.modes_widget_online) R.color.widget_status_connected
-                    else R.color.widget_text_primary
-                views.setTextColor(id, ContextCompat.getColor(context, color))
+                val active = label == R.string.modes_widget_online
+                views.setInt(id, "setBackgroundColor", (if (active) colors.accentSoft else colors.surfaceElevated).toArgb())
+                views.setTextColor(id, (if (active) colors.accent else colors.textPrimary).toArgb())
                 // Extras alone do not distinguish PendingIntents. All instances share one per mode.
                 views.setOnClickPendingIntent(id, PendingIntent.getActivity(context, 7100 + tile.mode.ordinal,
                     tile.mode.widgetIntent(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

@@ -69,7 +69,10 @@ fun CsqttV2Root(
     onVkAuthRequested: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    CsqttV2Theme {
+    val appearance by settingsStore.appearance.collectAsStateWithLifecycle(
+        initialValue = com.csqtt.client.ui.v2.design.Appearance()
+    )
+    CsqttV2Theme(appearance) {
         val colors = V2Theme.colors
         val lifecycleOwner = LocalLifecycleOwner.current
         val participantMode by settingsStore.csqttLinkMode.collectAsStateWithLifecycle(initialValue = false)
@@ -113,7 +116,7 @@ fun CsqttV2Root(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(colors.background)
+                .background(colors.canvas)
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             AnimatedContent(

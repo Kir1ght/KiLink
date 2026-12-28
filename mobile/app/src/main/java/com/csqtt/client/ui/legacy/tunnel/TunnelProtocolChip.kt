@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -41,21 +42,21 @@ internal fun ProtocolChip(
             selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             labelColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-            disabledSelectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = Emphasis.Disabled),
+            disabledSelectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = Emphasis.Disabled),
             disabledLabelColor = if (isError) {
                 MaterialTheme.colorScheme.error
             } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                MaterialTheme.colorScheme.onSurface.copy(alpha = Emphasis.Disabled)
             },
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = enabled,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled),
             selectedBorderColor = MaterialTheme.colorScheme.primary,
-            disabledBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-            disabledSelectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+            disabledBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Subtle),
+            disabledSelectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = Emphasis.Disabled),
         ),
     )
 }

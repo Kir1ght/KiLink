@@ -120,7 +120,7 @@ fun V2WifiNetworksDialog(
                         Text(
                             text = "Текущая сеть",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
+                            color = colors.textSecondary,
                         )
                         Text(
                             text = activeSsid ?: if (hasLocationPermission) {
@@ -147,7 +147,7 @@ fun V2WifiNetworksDialog(
                         activeSsid != null -> Text(
                             text = "Добавлена",
                             style = MaterialTheme.typography.labelMedium,
-                            color = colors.textMuted,
+                            color = colors.textSecondary,
                         )
                         !hasLocationPermission -> V2PillButton(
                             text = "Разрешить",
@@ -169,7 +169,7 @@ fun V2WifiNetworksDialog(
                         fontFamily = V2BodyFamily,
                         lineHeight = 16.sp,
                     ),
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                 )
             }
 

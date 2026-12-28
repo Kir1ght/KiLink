@@ -6,68 +6,67 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+private val LocalAppearance = staticCompositionLocalOf { Appearance() }
+private val LocalColors = staticCompositionLocalOf { resolveColors(Appearance(), false) }
+private val LocalSurfaces = staticCompositionLocalOf { SurfaceTokens(Appearance(), resolveColors(Appearance(), false)) }
+
+object V2Theme {
+    val colors: V2Colors @Composable @ReadOnlyComposable get() = LocalColors.current
+    val surfaces: SurfaceTokens @Composable @ReadOnlyComposable get() = LocalSurfaces.current
+    val appearance: Appearance @Composable @ReadOnlyComposable get() = LocalAppearance.current
+}
+
+private tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
+    is ContextWrapper -> baseContext.activity()
     else -> null
 }
 
-@Suppress("UNUSED_PARAMETER", "DEPRECATION")
+internal fun Context.themeColors(choice: Appearance, systemDark: Boolean): V2Colors {
+    val dynamic = if (choice.palette == Palette.MONET && Build.VERSION.SDK_INT >= 31) {
+        runCatching {
+            if (choice.mode.dark(systemDark)) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+        }.getOrNull()
+    } else null
+    return resolveColors(choice, systemDark, dynamic)
+}
+
 @Composable
-fun CsqttV2Theme(
-    darkTheme: Boolean = true,
-    themePalette: String? = null,
-    content: @Composable () -> Unit,
-) {
+fun CsqttV2Theme(choice: Appearance = Appearance(), content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val palette = remember(context, configuration) {
-        (if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(context)
-        else darkColorScheme(primary = Color(0xFFA8D6C3), onPrimary = Color(0xFF103828),
-            primaryContainer = Color(0xFF29483B), onPrimaryContainer = Color(0xFFCCEFDC)))
-            .copy(background = Color.Black, surface = Color(0xFF111312),
-                surfaceContainerLowest = Color.Black, surfaceTint = Color.Transparent)
-    }
-    val colors = remember(palette) {
-        with(palette) {
-            V2DarkColors.copy(background = Color.Black, surface = surface, field = surfaceContainerHigh,
-                surfaceElevated = surfaceContainerHigh, bottomSurface = surfaceContainerLow,
-                textPrimary = onSurface, textSecondary = onSurfaceVariant, textMuted = onSurfaceVariant,
-                outline = outlineVariant, accent = primary, onAccent = onPrimary, accentSoft = primaryContainer,
-                hero = primaryContainer, onHero = onPrimaryContainer, heroRow = surfaceContainerHigh,
-                contrast = primary, onContrast = onPrimary, terminal = Color.Black, terminalText = onSurface,
-                terminalMuted = onSurfaceVariant, version = secondary, navSelected = secondaryContainer,
-                flower = primary, error = error)
-        }
-    }
+    val config = LocalConfiguration.current
+    val systemDark = isSystemInDarkTheme()
+    val colors = remember(context, config, choice, systemDark) { context.themeColors(choice, systemDark) }
+    val tokens = remember(choice, colors) { SurfaceTokens(choice, colors) }
     val view = LocalView.current
     if (!view.isInEditMode) {
-        val window = context.findActivity()?.window
+        val window = context.activity()?.window
         SideEffect {
             if (window != null) {
                 window.statusBarColor = Color.Transparent.toArgb()
-                window.navigationBarColor = Color.Black.toArgb()
+                window.navigationBarColor = colors.canvas.toArgb()
                 WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = false
-                    isAppearanceLightNavigationBars = false
+                    isAppearanceLightStatusBars = !colors.dark
+                    isAppearanceLightNavigationBars = !colors.dark
                 }
                 if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
             }
         }
     }
-    CompositionLocalProvider(LocalV2Colors provides colors,
-        androidx.compose.material3.LocalContentColor provides palette.onSurface) {
-        MaterialTheme(colorScheme = palette, typography = V2Typography, shapes = V2MaterialShapes, content = content)
+    CompositionLocalProvider(
+        LocalAppearance provides choice, LocalColors provides colors, LocalSurfaces provides tokens,
+        LocalContentColor provides colors.textPrimary,
+    ) {
+        MaterialTheme(colorScheme = colors.scheme, typography = V2Typography, shapes = tokens.shapes, content = content)
     }
 }

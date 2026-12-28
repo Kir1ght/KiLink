@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.csqtt.client.direct
 
+import com.csqtt.client.ui.v2.design.V2Shapes
 import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ClipboardManager
@@ -21,7 +22,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -131,7 +131,7 @@ internal fun ModeBar() {
         return
     }
     if (modes.size == 1) return
-    Surface(color = colors.surfaceContainerHigh, shape = RoundedCornerShape(24.dp),
+    Surface(color = colors.surfaceContainerHigh, shape = V2Shapes.Card,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(Modifier.selectableGroup().padding(4.dp)) {
             for (mode in modes) {
@@ -260,7 +260,7 @@ internal fun DirectPanel(modifier: Modifier = Modifier) {
             enabled = !requested,
             onClick = { if (status.active) Direct.stop(ctx) else start() },
         )
-        Surface(shape = RoundedCornerShape(24.dp),color = colors.surfaceContainerHigh,
+        Surface(shape = V2Shapes.Card,color = colors.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),onClick = { if (entries.isEmpty()) add = true else { groupId = null; servers = true } }) {
             Row(Modifier.padding(16.dp),verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -307,7 +307,7 @@ internal fun DirectPanel(modifier: Modifier = Modifier) {
                 }
             }
         }
-        Surface(color = colors.surfaceContainer,shape = RoundedCornerShape(24.dp)) {
+        Surface(color = colors.surfaceContainer,shape = V2Shapes.Card) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Shield,null,tint = colors.primary)
@@ -436,7 +436,7 @@ internal fun CertificateDialog(review: CertificateReview, cancel: () -> Unit, ac
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(review.origin,style = MaterialTheme.typography.titleMedium)
                 Details(label(R.string.dx_tls_why))
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest,shape = RoundedCornerShape(14.dp)) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest,shape = V2Shapes.Field) {
                     SelectionContainer {
                         Text(review.digest.chunked(16).joinToString("\n"),Modifier.fillMaxWidth().padding(12.dp),
                             fontFamily = FontFamily.Monospace,style = MaterialTheme.typography.bodyMedium)

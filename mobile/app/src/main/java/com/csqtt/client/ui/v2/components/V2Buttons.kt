@@ -59,16 +59,16 @@ fun V2PillButton(
 ) {
     val colors = V2Theme.colors
     val background = when (style) {
-        V2PillStyle.Contrast -> if (enabled) colors.contrast else colors.field
+        V2PillStyle.Contrast -> if (enabled) colors.accent else colors.field
         V2PillStyle.Outline -> if (enabled) colors.surfaceElevated else colors.field
         V2PillStyle.Accent -> if (enabled) colors.accent else colors.accentSoft
-        V2PillStyle.Danger -> if (enabled) colors.error else colors.error.copy(alpha = 0.4f)
+        V2PillStyle.Danger -> if (enabled) colors.error else colors.field
     }
     val contentColor = when (style) {
-        V2PillStyle.Contrast -> if (enabled) colors.onContrast else colors.textMuted
-        V2PillStyle.Outline -> if (enabled) colors.textPrimary else colors.textMuted
-        V2PillStyle.Accent -> if (enabled) colors.onAccent else colors.textMuted
-        V2PillStyle.Danger -> if (enabled) Color.White else Color.White.copy(alpha = 0.5f)
+        V2PillStyle.Contrast -> if (enabled) colors.onAccent else colors.textSecondary
+        V2PillStyle.Outline -> if (enabled) colors.textPrimary else colors.textSecondary
+        V2PillStyle.Accent -> if (enabled) colors.onAccent else colors.textSecondary
+        V2PillStyle.Danger -> if (enabled) colors.scheme.onError else colors.textSecondary
     }
 
     Surface(
@@ -85,7 +85,7 @@ fun V2PillButton(
                     Modifier
                 },
             ),
-        shape = V2Shapes.Button, // 14.dp: bigger, squarer
+        shape = V2Shapes.Field, // 14.dp: bigger, squarer
         color = background,
         contentColor = contentColor,
         border = null,

@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Shapes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -61,14 +62,14 @@ internal fun ModeProgressBar(
     Box(
         modifier = modifier
             .height(4.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            .clip(V2Shapes.Indicator)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = Emphasis.Tint))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(animatedProgress)
-                .background(color, RoundedCornerShape(2.dp))
+                .background(color, V2Shapes.Indicator)
         )
     }
 }
@@ -135,7 +136,7 @@ internal fun CompactDropdownSetting(
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     disabledContainerColor = Color.Transparent,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = Emphasis.Disabled),
                 ),
             ) {
                 Column(

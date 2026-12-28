@@ -1,24 +1,12 @@
 package com.csqtt.client.ui.legacy.design
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Shapes
-import androidx.compose.runtime.Immutable
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import com.csqtt.client.ui.v2.design.V2Shapes
 
-@Immutable
 object CsqttShapes {
-    val Small = RoundedCornerShape(22.dp)
-    val Control = RoundedCornerShape(percent = 50)
-    val Card = RoundedCornerShape(34.dp)
-    val LargeCard = RoundedCornerShape(42.dp)
-    val Dialog = RoundedCornerShape(40.dp)
-    val Pill = RoundedCornerShape(percent = 50)
+    val Small @Composable get() = V2Shapes.Small
+    val Control @Composable get() = V2Shapes.Field
+    val Card @Composable get() = V2Shapes.Card
+    val Dialog @Composable get() = V2Shapes.Dialog
+    val Pill = V2Shapes.Pill
 }
-
-val CsqttMaterialShapes = Shapes(
-    extraSmall = CsqttShapes.Small,
-    small = CsqttShapes.Small,
-    medium = CsqttShapes.Control,
-    large = CsqttShapes.Card,
-    extraLarge = CsqttShapes.Dialog,
-)

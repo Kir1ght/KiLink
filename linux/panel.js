@@ -5,7 +5,7 @@ if (key) sessionStorage.setItem("panel", key);
 history.replaceState(null, "", "/");
 const names = {auto:"Авто", direct:"Прямой", vk:"VK Звонки"};
 let profile = {}, service = {}, mode = "auto", pending = false, busy = false, polling = false;
-let bootChanged = false, chosen = false, messageTimer;
+let bootChanged = false, chosen = false, messageTimer, disconnected = false;
 let ruleMode="simple", rulesChanged=false;
 const toggles=["ru","ads","lan"], lists=["proxy","direct","block"];
 let previous=null, samples=[], nextStatus=0, phaseTimer, connectionTask="";
@@ -110,6 +110,7 @@ async function api(action, fields={}) {
   let result;
   try {
     const response = await fetch("/api", {method:"POST", cache:"no-store",
+      signal:["traffic","status","phase"].includes(action) ? AbortSignal.timeout(12000) : undefined,
       headers:{"Content-Type":"application/json","X-KiLink":key},body:JSON.stringify({action,...fields})});
     if (!response.ok) throw Error();
     result = await response.json();
@@ -333,6 +334,10 @@ async function refresh(force=true) {
   try {
     const result=await api(full?"status":"traffic");
     if (token!==generation || busy) return;
+    if (disconnected) {
+      disconnected=false;
+      message("");
+    }
     traffic(result.traffic);
     if (full) {
       nextStatus=performance.now()+(waiting()?900:3800);
@@ -345,9 +350,10 @@ async function refresh(force=true) {
     if (token!==generation) return;
     nextStatus=0;
     connectionTask="";
-    service={};
-    renderStatus();
+    disconnected=true;
+    // A missed poll is not a confirmed VPN disconnection.
     $("state").textContent="Нет связи с панелью";
+    $("power").disabled=$("face").disabled=true;
     message(e.message,true,true);
   } finally {polling=false;}
 }
@@ -650,16 +656,6 @@ document.querySelectorAll("dialog").forEach(el=>{
   el.oncancel=e=>{if (busy) e.preventDefault();};
   el.onclose=()=>{if (el.contains($("notice"))) message("");};
 });
-function theme(light) {
-  document.documentElement.classList.toggle("light",light);
-  $("theme").textContent=light?"☾":"☼";
-}
-theme(localStorage.getItem("appearance")==="light");
-$("theme").onclick=()=>{
-  const light=!document.documentElement.classList.contains("light");
-  theme(light);
-  localStorage.setItem("appearance",light?"light":"dark");
-};
 tab("home");
 render();
 run(async()=>{
@@ -668,3 +664,4 @@ run(async()=>{
 },"Открываем панель…");
 setInterval(()=>{if (!document.hidden) refresh(false);},1000);
 document.addEventListener("visibilitychange",()=>{if (!document.hidden) refresh();});
+window.addEventListener("pageshow",event=>{if (event.persisted) refresh();});

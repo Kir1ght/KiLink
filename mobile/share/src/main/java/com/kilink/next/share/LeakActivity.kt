@@ -1,6 +1,5 @@
 package com.kilink.next.share
 
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.*
 import android.os.Build
@@ -23,7 +22,7 @@ internal fun numericIp(raw: String, ipv6: Boolean): String {
     return requireNotNull(ip.hostAddress)
 }
 
-class LeakActivity : Activity() {
+class LeakActivity : ThemedActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)

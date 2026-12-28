@@ -3,8 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" id="themeColor">
   <title>KiLink · Управление VPN</title>
+  <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/panel.css">
+  <script src="/theme.js"></script>
   <script defer src="/panel.js"></script>
 </head>
 <body>
@@ -55,10 +58,10 @@
         <svg class="plot" viewBox="0 0 600 72" preserveAspectRatio="none" role="img" aria-label="Скорость приёма и отправки за последнюю минуту">
         <defs>
           <linearGradient id="incoming" x1="0" x2="0" y1="0" y2="1">
-            <stop stop-color="var(--cyan)" stop-opacity=".32"/><stop offset="1" stop-color="var(--cyan)" stop-opacity=".06"/>
+            <stop stop-color="var(--cyan)" stop-opacity="var(--graphStrong)"/><stop offset="1" stop-color="var(--cyan)" stop-opacity="var(--graphSoft)"/>
           </linearGradient>
           <linearGradient id="outgoing" x1="0" x2="0" y1="0" y2="1">
-            <stop stop-color="var(--pink)" stop-opacity=".19"/><stop offset="1" stop-color="var(--pink)" stop-opacity=".03"/>
+            <stop stop-color="var(--pink)" stop-opacity="var(--graphSecond)"/><stop offset="1" stop-color="var(--pink)" stop-opacity="var(--graphFade)"/>
           </linearGradient>
         </defs>
         <path id="areaDown" fill="url(#incoming)"/><path id="areaUp" fill="url(#outgoing)"/>
@@ -173,6 +176,34 @@
       </div>
   </section>
   <section id="settings" hidden>
+    <section class="card appearance" aria-labelledby="appearanceTitle">
+      <div>
+        <h2 id="appearanceTitle">Внешний вид</h2>
+        <div class="themeFields">
+          <label>Яркость
+            <select id="brightness">
+              <option value="system">Системная</option><option value="light">Светлая</option>
+              <option value="dark">Тёмная</option><option value="amoled">AMOLED</option>
+            </select>
+          </label>
+          <label>Палитра
+            <select id="palette">
+              <option value="monet">Системная</option><option value="lilac">Сирень</option>
+              <option value="rose">Роза</option><option value="mint">Шалфей</option><option value="blue">Василёк</option>
+            </select>
+          </label>
+          <label>Поверхности
+            <select id="material">
+              <option value="material">Material 3</option><option value="glass">Liquid Glass</option>
+              <option value="soft">Soft Minimal</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="sample" aria-live="polite">
+        <span class="sampleFace"></span><div><strong>Пример</strong><p id="sampleText"></p></div><b>Aa</b>
+      </div>
+    </section>
     <div class="grid">
       <section class="card">
         <h2>Сеть Xray</h2>
@@ -216,7 +247,7 @@
     </div>
   </section>
   <div class="bottom"><p id="hint"></p><span id="dirty" hidden>Есть изменения</span></div>
-  <footer><span>KiLink 2.4.9-9 · Linux</span><span>Закрытие вкладки не прерывает соединение</span></footer>
+  <footer><span>KiLink 2.5.0-1 · Linux</span><span>Закрытие вкладки не прерывает соединение</span></footer>
 </main>
 
 <dialog id="importBox" aria-labelledby="importTitle">

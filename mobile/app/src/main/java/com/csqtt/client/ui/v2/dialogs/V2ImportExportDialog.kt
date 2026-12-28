@@ -354,9 +354,9 @@ private fun V2ConfigOptionRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = CheckboxDefaults.colors(
-                checkedColor = colors.contrast,
-                uncheckedColor = colors.outline,
-                checkmarkColor = colors.onContrast,
+                checkedColor = colors.accent,
+                uncheckedColor = colors.borderSubtle,
+                checkmarkColor = colors.onAccent,
             ),
         )
         Spacer(modifier = Modifier.width(4.dp))

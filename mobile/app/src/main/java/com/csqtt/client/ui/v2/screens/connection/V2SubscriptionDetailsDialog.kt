@@ -274,7 +274,7 @@ internal fun V2SubscriptionDetailsDialog(
                 Icon(
                     imageVector = Icons.Filled.Refresh,
                     contentDescription = null,
-                    tint = colors.textMuted,
+                    tint = colors.textSecondary,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
@@ -283,7 +283,7 @@ internal fun V2SubscriptionDetailsDialog(
                         fontFamily = V2BodyFamily,
                         fontSize = 12.sp,
                     ),
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                     modifier = Modifier.weight(1f),
                 )
                 Text(

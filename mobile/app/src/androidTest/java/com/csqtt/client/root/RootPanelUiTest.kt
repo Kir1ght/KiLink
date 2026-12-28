@@ -13,7 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.csqtt.client.R
 import com.csqtt.client.SettingsStore
-import com.csqtt.client.ui.v2.design.CsqttV2Theme
+import com.csqtt.client.ui.v2.design.*
 import com.csqtt.client.ui.v2.screens.connection.V2ConnectionScreen
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +36,7 @@ class RootPanelUiTest {
         compose.setContent {
             val ctx = LocalContext.current
             val store = androidx.compose.runtime.remember { SettingsStore(ctx) }
-            CsqttV2Theme(themePalette = "focsq") {
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 V2ConnectionScreen(store, "V 2.0.0-r4", {}, {})
             }
         }
@@ -46,7 +46,7 @@ class RootPanelUiTest {
 
     @Test fun compactScreenKeepsApnControls() {
         compose.setContent {
-            CsqttV2Theme(darkTheme = false) {
+            CsqttV2Theme(Appearance(mode = Brightness.LIGHT)) {
                 Box(Modifier.width(288.dp).verticalScroll(rememberScrollState())) {
                     RootPanel()
                 }

@@ -1,5 +1,8 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
+import com.csqtt.client.ui.v2.design.V2Shapes
 import android.view.ScaleGestureDetector
 import android.view.ViewGroup
 import androidx.camera.core.Camera
@@ -15,7 +18,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
@@ -23,7 +25,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +76,7 @@ fun QrScannerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(V2Theme.colors.imageBackdrop)
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -213,8 +214,8 @@ fun QrScannerDialog(
                     .size(260.dp)
                     .align(Alignment.Center)
                     .border(
-                        BorderStroke(3.dp, MaterialTheme.colorScheme.primary),
-                        RoundedCornerShape(20.dp)
+                        BorderStroke(Emphasis.Focus, MaterialTheme.colorScheme.primary),
+                        V2Shapes.Card
                     )
             )
 
@@ -231,7 +232,7 @@ fun QrScannerDialog(
                             .size(36.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isSelected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.55f)
+                                if (isSelected) MaterialTheme.colorScheme.primary else V2Theme.colors.onImageShade
                             )
                             .clickable {
                                 activeCamera?.cameraControl?.setZoomRatio(zoomLevel)
@@ -242,7 +243,7 @@ fun QrScannerDialog(
                             text = "${zoomLevel.toInt()}x",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = V2Theme.colors.onImage
                         )
                     }
                 }
@@ -260,19 +261,19 @@ fun QrScannerDialog(
                     text = "Сканирование QR-кода",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = V2Theme.colors.onImage
                 )
                 IconButton(
                     onClick = onDismissRequest,
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.Black.copy(alpha = 0.5f))
+                        .clip(V2Shapes.Card)
+                        .background(V2Theme.colors.onImageShade)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Закрыть",
-                        tint = Color.White
+                        tint = V2Theme.colors.onImage
                     )
                 }
             }
@@ -280,7 +281,7 @@ fun QrScannerDialog(
             Text(
                 text = "Наведите камеру на QR-код • Щипок или кнопки для зума",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.85f),
+                color = V2Theme.colors.onImage.copy(alpha = Emphasis.Secondary),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 60.dp)

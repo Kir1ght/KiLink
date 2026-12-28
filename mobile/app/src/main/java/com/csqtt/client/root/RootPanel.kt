@@ -1,5 +1,6 @@
 package com.csqtt.client.root
 
+import com.csqtt.client.ui.v2.design.V2Shapes
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -73,10 +73,10 @@ private fun RowScope.Choice(
     val fill by animateColorAsState(if (selected) colors.primary else colors.surfaceContainerHigh)
     val ink by animateColorAsState(if (selected) colors.onPrimary else colors.onSurface)
     Surface(
-        modifier = Modifier.weight(weight).alpha(if (enabled || selected) 1f else .55f),
+        modifier = Modifier.weight(weight).alpha(if (enabled || selected) 1f else com.csqtt.client.ui.v2.design.Emphasis.Disabled),
         color = fill,
         contentColor = ink,
-        shape = RoundedCornerShape(16.dp),
+        shape = V2Shapes.Row,
     ) {
         Box(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -153,7 +153,7 @@ internal fun RootPanel(modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(color = colors.surface, shape = RoundedCornerShape(24.dp)) {
+        Surface(color = colors.surface, shape = V2Shapes.Card) {
             Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = 2.dp)) {
                 Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {

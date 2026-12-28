@@ -2,6 +2,7 @@
 
 package com.csqtt.client.ui.v2.screens.connection
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
@@ -171,7 +171,7 @@ internal fun V2ProfilePickerMenu(
             Text(
                 text = "Нет профилей — нажмите +",
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
+                color = colors.textSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -343,7 +343,7 @@ private fun V2SubscriptionCard(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(colors.accentSoft.copy(alpha = 0.5f)),
+                        .background(colors.accentSoft.copy(alpha = Emphasis.Disabled)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -370,7 +370,7 @@ private fun V2SubscriptionCard(
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = V2BodyFamily,
                         ),
-                        color = colors.textMuted,
+                        color = colors.textSecondary,
                         maxLines = 1,
                     )
                 }
@@ -383,7 +383,7 @@ private fun V2SubscriptionCard(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .background(colors.surfaceElevated.copy(alpha = 0.55f)),
+                                .background(colors.surfaceElevated.copy(alpha = Emphasis.Disabled)),
                             contentAlignment = Alignment.Center,
                         ) {
                             LoadingIndicator(
@@ -407,14 +407,14 @@ private fun V2SubscriptionCard(
                         icon = Icons.Outlined.Delete,
                         contentDescription = "Удалить подписку",
                         onClick = onDelete,
-                        tint = colors.error.copy(alpha = 0.85f),
-                        backgroundColor = colors.error.copy(alpha = 0.12f),
+                        tint = colors.error.copy(alpha = Emphasis.Secondary),
+                        backgroundColor = colors.error.copy(alpha = Emphasis.Tint),
                     )
                     Box(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(colors.surfaceElevated.copy(alpha = 0.55f)),
+                            .background(colors.surfaceElevated.copy(alpha = Emphasis.Disabled)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -441,7 +441,7 @@ private fun V2SubscriptionCard(
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
                         thickness = 0.75.dp,
-                        color = colors.outline.copy(alpha = 0.35f),
+                        color = colors.borderSubtle.copy(alpha = Emphasis.Disabled),
                     )
                     content()
                 }
@@ -456,7 +456,7 @@ private fun PickerCircleButton(
     contentDescription: String,
     onClick: () -> Unit,
     tint: Color = V2Theme.colors.textSecondary,
-    backgroundColor: Color = V2Theme.colors.surfaceElevated.copy(alpha = 0.55f),
+    backgroundColor: Color = V2Theme.colors.surfaceElevated.copy(alpha = Emphasis.Disabled),
 ) {
     Box(
         modifier = Modifier
@@ -492,9 +492,9 @@ private fun V2ProfilePickerRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.5.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(V2Shapes.Field)
             .background(
-                if (selected) colors.accentSoft.copy(alpha = 0.4f) else Color.Transparent
+                if (selected) colors.accentSoft.copy(alpha = Emphasis.Disabled) else Color.Transparent
             )
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -515,14 +515,14 @@ private fun V2ProfilePickerRow(
                 .size(30.dp)
                 .clip(CircleShape)
                 .background(
-                    if (selected) colors.accentSoft else colors.surfaceElevated.copy(alpha = 0.45f)
+                    if (selected) colors.accentSoft else colors.surfaceElevated.copy(alpha = Emphasis.Disabled)
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_v2_flame),
                 contentDescription = null,
-                tint = if (selected) colors.accent else colors.textMuted,
+                tint = if (selected) colors.accent else colors.textSecondary,
                 modifier = Modifier.size(15.dp),
             )
         }
@@ -542,7 +542,7 @@ private fun V2ProfilePickerRow(
             icon = Icons.Filled.Edit,
             contentDescription = "Редактировать профиль",
             onClick = onEdit,
-            tint = colors.textMuted,
+            tint = colors.textSecondary,
             backgroundColor = Color.Transparent,
         )
     }

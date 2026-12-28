@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
 import com.csqtt.client.showRaisedToast
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -20,7 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -50,7 +51,6 @@ import com.csqtt.client.ui.legacy.components.CsqttScreen
 import com.csqtt.client.ui.legacy.components.CsqttSettingRow
 import com.csqtt.client.ui.legacy.design.CsqttShapes
 import com.csqtt.client.ui.legacy.design.CsqttSpacing
-import com.csqtt.client.ui.legacy.design.CsqttTheme
 import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.BorderStroke
@@ -82,16 +82,16 @@ fun LogsTab(settingsStore: SettingsStore) {
                 .fillMaxWidth()
                 .weight(1f),
             shape = CsqttShapes.Card,
-            color = CsqttTheme.extendedColors.terminalBackground,
-            contentColor = CsqttTheme.extendedColors.terminalText,
+            color = V2Theme.colors.surface,
+            contentColor = V2Theme.colors.textPrimary,
         ) {
-            LogsTerminal()
+            LogEntries()
         }
     }
 }
 
 @Composable
-private fun LogsTerminal() {
+private fun LogEntries() {
     val context = LocalContext.current
     val currentLogs = TunnelManager.logs
     val listState = rememberLazyListState()
@@ -110,10 +110,10 @@ private fun LogsTerminal() {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CsqttEmptyState(
                     title = stringResource(R.string.logs_empty_title),
-                    icon = Icons.Outlined.Terminal,
+                    icon = Icons.AutoMirrored.Outlined.List,
                     modifier = Modifier.padding(CsqttSpacing.Md),
-                    contentColor = CsqttTheme.extendedColors.terminalText,
-                    secondaryContentColor = CsqttTheme.extendedColors.terminalMuted,
+                    contentColor = V2Theme.colors.textPrimary,
+                    secondaryContentColor = V2Theme.colors.textSecondary,
                 )
             }
         } else {
@@ -153,7 +153,7 @@ private fun LogsTerminal() {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
                     contentDescription = stringResource(R.string.action_copy),
-                    tint = if (currentLogs.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.4f),
+                    tint = if (currentLogs.isNotEmpty()) V2Theme.colors.textPrimary else V2Theme.colors.textPrimary.copy(alpha = Emphasis.Disabled),
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -165,7 +165,7 @@ private fun LogsTerminal() {
                 Icon(
                     imageVector = Icons.Outlined.Delete,
                     contentDescription = stringResource(R.string.action_clear),
-                    tint = Color.White,
+                    tint = V2Theme.colors.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }

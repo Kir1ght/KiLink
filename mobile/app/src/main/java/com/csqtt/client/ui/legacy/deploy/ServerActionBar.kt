@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -109,7 +110,7 @@ internal fun ServerActionBar(
             ),
             border = BorderStroke(
                 1.dp,
-                if (state.authorizationConfigured) MaterialTheme.colorScheme.outline.copy(alpha = 0.4f) else MaterialTheme.colorScheme.error,
+                if (state.authorizationConfigured) MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled) else MaterialTheme.colorScheme.error,
             ),
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) {

@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy.components
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,7 +65,7 @@ fun CsqttSettingRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = Emphasis.Disabled),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     softWrap = false,

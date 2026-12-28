@@ -1,6 +1,6 @@
 pkgname=kilink
-pkgver=2.4.9
-pkgrel=9
+pkgver=2.5.0
+pkgrel=1
 pkgdesc='Local web panel and background VPN for Xray and VK Calls'
 arch=('x86_64')
 url='https://github.com/Kir1ght/KiLink'
@@ -22,7 +22,7 @@ build() {
 package() {
     install -Dm755 "$srcdir/target/release/client" "$pkgdir/usr/lib/kilink/client"
     install -Dm755 "$startdir/kilink.py" "$pkgdir/usr/bin/kilink"
-    install -Dm644 -t "$pkgdir/usr/lib/kilink/" "$startdir"/{panel.py,speed.py,netdelay.py,formats.py,desktop.py,profiles.py,participant.py,meter.py,routing.py,index.html,panel.css,panel.js}
+    install -Dm644 -t "$pkgdir/usr/lib/kilink/" "$startdir"/{panel.py,speed.py,netdelay.py,formats.py,desktop.py,profiles.py,participant.py,meter.py,routing.py,index.html,panel.css,panel.js,theme.css,theme.js}
     install -Dm644 -t "$pkgdir/usr/lib/kilink/" "$startdir/../mobile/app/src/main/res/drawable-nodpi/kiri_expression.png"
     install -Dm755 "$startdir/askpass" "$pkgdir/usr/lib/kilink/askpass"
     install -Dm644 "$startdir/kilink.desktop" "$pkgdir/usr/share/applications/kilink.desktop"

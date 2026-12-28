@@ -2,11 +2,11 @@
 
 package com.csqtt.client.ui.v2.screens.routing
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.csqtt.client.ui.v2.design.V2BodyFamily
 import androidx.compose.material.icons.filled.Check
@@ -199,17 +199,17 @@ internal fun V2AppsRoutingDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = V2Shapes.Sheet,
         containerColor = colors.bottomSurface,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = V2Theme.colors.scrim,
         dragHandle = {
             Surface(
                 modifier = Modifier
                     .padding(top = 10.dp, bottom = 6.dp)
                     .size(width = 36.dp, height = 4.dp),
-                shape = RoundedCornerShape(2.dp),
-                color = colors.textMuted.copy(alpha = 0.4f),
+                shape = V2Shapes.Indicator,
+                color = colors.textSecondary.copy(alpha = Emphasis.Disabled),
             ) {}
         },
     ) {
@@ -275,12 +275,12 @@ internal fun V2AppsRoutingDialog(
                     Text(
                         "Поиск приложения",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textMuted,
+                        color = colors.textSecondary,
                         maxLines = 1,
                     )
                 },
                 leadingIcon = {
-                    Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.textMuted)
+                    Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.textSecondary)
                 },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
@@ -293,7 +293,7 @@ internal fun V2AppsRoutingDialog(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.Clear, contentDescription = "Очистить", tint = colors.textMuted)
+                            Icon(Icons.Filled.Clear, contentDescription = "Очистить", tint = colors.textSecondary)
                         }
                     }
                 },
@@ -343,7 +343,7 @@ internal fun V2AppsRoutingDialog(
                                 "Обход туннеля для Яндекса, Сбера, Ozon и других"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
+                            color = colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -415,7 +415,7 @@ internal fun V2AppsRoutingDialog(
                         Text(
                             text = "Приложения не найдены",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textMuted,
+                            color = colors.textSecondary,
                         )
                     }
                 }
@@ -534,17 +534,17 @@ internal fun V2DomainsRoutingDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = V2Shapes.Sheet,
         containerColor = colors.bottomSurface,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = V2Theme.colors.scrim,
         dragHandle = {
             Surface(
                 modifier = Modifier
                     .padding(top = 10.dp, bottom = 6.dp)
                     .size(width = 36.dp, height = 4.dp),
-                shape = RoundedCornerShape(2.dp),
-                color = colors.textMuted.copy(alpha = 0.4f),
+                shape = V2Shapes.Indicator,
+                color = colors.textSecondary.copy(alpha = Emphasis.Disabled),
             ) {}
         },
     ) {
@@ -633,7 +633,7 @@ internal fun V2DomainsRoutingDialog(
                     Text(
                         "Введите домены списком, через запятую или пробел:\nyandex.ru, mail.ru\nkinopoisk.ru",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textMuted,
+                        color = colors.textSecondary,
                     )
                 },
                 shape = V2Shapes.Field,
@@ -753,17 +753,17 @@ internal fun V2IpsRoutingDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = V2Shapes.Sheet,
         containerColor = colors.bottomSurface,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = V2Theme.colors.scrim,
         dragHandle = {
             Surface(
                 modifier = Modifier
                     .padding(top = 10.dp, bottom = 6.dp)
                     .size(width = 36.dp, height = 4.dp),
-                shape = RoundedCornerShape(2.dp),
-                color = colors.textMuted.copy(alpha = 0.4f),
+                shape = V2Shapes.Indicator,
+                color = colors.textSecondary.copy(alpha = Emphasis.Disabled),
             ) {}
         },
     ) {
@@ -828,7 +828,7 @@ internal fun V2IpsRoutingDialog(
                     Text(
                         "1.2.3.4/32\n1.2.3.4\n1.2.3.4-1.2.3.255",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textMuted,
+                        color = colors.textSecondary,
                     )
                 },
                 shape = V2Shapes.Field,
@@ -1278,17 +1278,17 @@ internal fun V2RulesTransferDialog(
     ModalBottomSheet(
         onDismissRequest = { if (!isImporting) onClose() },
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = V2Shapes.Sheet,
         containerColor = colors.bottomSurface,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = V2Theme.colors.scrim,
         dragHandle = {
             Surface(
                 modifier = Modifier
                     .padding(top = 10.dp, bottom = 6.dp)
                     .size(width = 36.dp, height = 4.dp),
-                shape = RoundedCornerShape(2.dp),
-                color = colors.textMuted.copy(alpha = 0.4f),
+                shape = V2Shapes.Indicator,
+                color = colors.textSecondary.copy(alpha = Emphasis.Disabled),
             ) {}
         },
     ) {
@@ -1413,8 +1413,8 @@ fun V2CircleCheckbox(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
-    checkedColor: Color = V2Theme.colors.contrast,
-    checkmarkColor: Color = V2Theme.colors.onContrast,
+    checkedColor: Color = V2Theme.colors.accent,
+    checkmarkColor: Color = V2Theme.colors.onAccent,
     uncheckedColor: Color = V2Theme.colors.surfaceElevated,
     size: androidx.compose.ui.unit.Dp = 24.dp,
 ) {
@@ -1514,7 +1514,7 @@ private fun V2AppRow(
                 Text(
                     text = app.packageName,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

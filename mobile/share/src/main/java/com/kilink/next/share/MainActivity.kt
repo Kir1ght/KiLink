@@ -1,6 +1,5 @@
 package com.kilink.next.share
 
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Build
@@ -9,7 +8,7 @@ import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.widget.*
 
-class MainActivity : Activity() {
+class MainActivity : ThemedActivity() {
     private lateinit var interfaces: Spinner
     private lateinit var refresh: Button
     private lateinit var consent: CheckBox
@@ -68,8 +67,7 @@ class MainActivity : Activity() {
         consent.isChecked = false
         val items = runCatching { candidates(requireNotNull(getSystemService(ConnectivityManager::class.java))) }
             .getOrDefault(emptyList())
-        interfaces.adapter = ArrayAdapter<Any>(this, android.R.layout.simple_spinner_dropdown_item,
-            listOf<Any>("Выберите шлюз…") + items)
+        interfaces.adapter = options(listOf<Any>("Выберите шлюз…") + items)
         status.text = if (items.isEmpty()) "Адрес точки доступа не найден" else ""
     }
 

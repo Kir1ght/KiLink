@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Shapes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,7 +56,7 @@ private const val PRIVATE_KEY_PLACEHOLDER =
 private const val CERTIFICATE_PLACEHOLDER =
     "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5...\nuser-cert"
 
-private val SshKeyFieldShape = RoundedCornerShape(8.dp)
+private val SshKeyFieldShape @Composable get() = V2Shapes.Small
 
 private val PRIVATE_KEY_HEADERS = listOf(
     "BEGIN OPENSSH PRIVATE KEY",
@@ -119,7 +120,7 @@ internal fun SshKeysDialog(
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(0.92f),
         ) {

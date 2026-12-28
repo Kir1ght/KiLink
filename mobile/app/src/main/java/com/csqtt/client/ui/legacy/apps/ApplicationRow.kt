@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,15 +50,15 @@ internal fun AppRow(
     val isDark = colors.background.luminance() < 0.22f
 
     val surfaceColor = if (isSelected) {
-        colors.primaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f)
+        colors.primaryContainer
     } else {
-        colors.surface.copy(alpha = if (isDark) 0.50f else 0.65f)
+        colors.surface
     }
 
     val borderColor = if (isSelected) {
-        colors.primary.copy(alpha = 0.50f)
+        colors.primary.copy(alpha = Emphasis.Disabled)
     } else {
-        colors.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.35f)
+        colors.outlineVariant
     }
 
     Surface(
@@ -73,7 +73,7 @@ internal fun AppRow(
         shape = CsqttShapes.Card,
         color = surfaceColor,
         contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(Emphasis.Hairline, borderColor),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = CsqttSpacing.Md, vertical = 12.dp),
@@ -102,7 +102,7 @@ internal fun AppRow(
                 Text(
                     text = app.packageName,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.8f),
+                    color = colors.onSurfaceVariant.copy(alpha = Emphasis.Secondary),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,

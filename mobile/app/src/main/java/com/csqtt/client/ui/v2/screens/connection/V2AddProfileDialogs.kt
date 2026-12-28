@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import android.content.ClipboardManager
@@ -205,12 +204,12 @@ fun V2AddProfileMenu(
         ) {
             Surface(
                 modifier = Modifier.widthIn(min = 280.dp, max = 320.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = colors.bottomSurface,
+                shape = V2Shapes.Card,
+                color = colors.surfaceElevated,
                 contentColor = colors.textPrimary,
                 tonalElevation = 0.dp,
-                shadowElevation = 18.dp,
-                border = null,
+                shadowElevation = V2Theme.surfaces.elevation,
+                border = V2Theme.surfaces.border,
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -263,7 +262,7 @@ private fun V2AddProfileMenuItem(
                 indication = null,
                 onClick = onClick,
             ),
-        shape = RoundedCornerShape(14.dp),
+        shape = V2Shapes.Field,
         color = Color.Transparent,
         contentColor = colors.textPrimary,
     ) {
@@ -319,7 +318,7 @@ private fun V2AddProfileMenuItem(
                         fontFamily = V2BodyFamily,
                         fontSize = 12.sp,
                     ),
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                     maxLines = 1,
                 )
             }
@@ -492,7 +491,7 @@ fun V2SubscriptionImportDialog(
                             Icon(
                                 imageVector = Icons.Filled.Link,
                                 contentDescription = if (urlInput.isBlank()) "Вставить ссылку" else "Загрузить",
-                                tint = if (urlInput.isNotBlank()) colors.accent else colors.textMuted,
+                                tint = if (urlInput.isNotBlank()) colors.accent else colors.textSecondary,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -521,7 +520,7 @@ fun V2SubscriptionImportDialog(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
                     ),
-                    color = if (!busy) colors.textPrimary else colors.textMuted,
+                    color = if (!busy) colors.textPrimary else colors.textSecondary,
                 )
                 V2Switch(
                     checked = useHttp,
@@ -563,7 +562,7 @@ fun V2SubscriptionImportDialog(
                             Icon(
                                 imageVector = Icons.Filled.CloudDownload,
                                 contentDescription = null,
-                                tint = colors.textMuted,
+                                tint = colors.textSecondary,
                                 modifier = Modifier.size(16.dp),
                             )
                             Column(modifier = Modifier.weight(1f)) {
@@ -588,7 +587,7 @@ fun V2SubscriptionImportDialog(
                                         }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textMuted,
+                                    color = colors.textSecondary,
                                     maxLines = 1,
                                 )
                             }
@@ -598,7 +597,7 @@ fun V2SubscriptionImportDialog(
                         Text(
                             text = "Пропущено узлов: ${data.skipped}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
+                            color = colors.textSecondary,
                         )
                     }
                 }

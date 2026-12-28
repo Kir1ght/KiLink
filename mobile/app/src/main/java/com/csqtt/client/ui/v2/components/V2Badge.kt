@@ -2,6 +2,7 @@
 
 package com.csqtt.client.ui.v2.components
 
+import com.csqtt.client.ui.v2.design.V2Theme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -31,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.toPath
-import com.csqtt.client.ui.v2.design.V2Palette
 import com.csqtt.client.ui.v2.design.V2Sizes
 import com.csqtt.client.ui.v2.design.V2VersionFamily
 
@@ -43,8 +43,8 @@ fun V2VersionBadge(
     version: String,
     modifier: Modifier = Modifier,
     size: Dp = V2Sizes.VersionBadge,
-    background: Color = V2Palette.InkDark,
-    contentColor: Color = V2Palette.OnInkDark,
+    background: Color = V2Theme.colors.accent,
+    contentColor: Color = V2Theme.colors.onAccent,
     rotating: Boolean = true,
 ) {
     val density = LocalDensity.current
@@ -126,7 +126,7 @@ fun V2Avatar(
     color: Color,
     modifier: Modifier = Modifier,
     size: Dp = V2Sizes.Avatar,
-    initialsColor: Color = V2Palette.OnInkDark,
+    initialsColor: Color = V2Theme.colors.onAccent,
 ) {
     Box(
         modifier = modifier

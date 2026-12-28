@@ -21,6 +21,17 @@ class CsqttApplication : Application() {
 
         val settingsStore = SettingsStore(this)
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+            settingsStore.appearance.collect { choice ->
+                widgetAppearance = choice
+                VpnWidgetProvider.updateAllWidgets(this@CsqttApplication)
+                com.csqtt.client.direct.ModeWidgetProvider.repaint(this@CsqttApplication)
+                runCatching {
+                    contentResolver.notifyChange(android.net.Uri.parse(
+                        "content://$packageName.sharestate/appearance"), null)
+                }
+            }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             try {
                 settingsStore.loggingEnabled.collect { enabled ->
                     TunnelManager.isLoggingEnabled = enabled
@@ -30,4 +41,7 @@ class CsqttApplication : Application() {
             }
         }
     }
+
+    internal var widgetAppearance = com.csqtt.client.ui.v2.design.Appearance()
+        private set
 }

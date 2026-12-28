@@ -87,7 +87,6 @@ import com.csqtt.client.R
 import com.csqtt.client.SettingsStore
 import com.csqtt.client.UPDATE_DIALOG_ACTION_POSTPONED
 import com.csqtt.client.UPDATE_DIALOG_ACTION_UPDATE
-import com.csqtt.client.CSQTTColors
 import com.csqtt.client.fetchLatestReleaseInfo
 import com.csqtt.client.isNewerVersion
 import kotlinx.coroutines.launch

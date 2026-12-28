@@ -2,6 +2,7 @@
 
 package com.csqtt.client.ui.v2.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -41,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -133,17 +132,17 @@ fun V2HashesDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = V2Shapes.Sheet,
         containerColor = colors.bottomSurface,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = V2Theme.colors.scrim,
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(top = 10.dp, bottom = 4.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(V2Shapes.Pill)
-                    .background(colors.textMuted.copy(alpha = 0.4f)),
+                    .background(colors.textSecondary.copy(alpha = Emphasis.Disabled)),
             )
         },
     ) {
@@ -169,7 +168,7 @@ fun V2HashesDialog(
                     Icon(
                         imageVector = Icons.Default.Phone,
                         contentDescription = null,
-                        tint = colors.contrast,
+                        tint = colors.accent,
                         modifier = Modifier.size(24.dp),
                     )
                     Text(
@@ -320,7 +319,7 @@ fun V2HashesDialog(
                                     iconSize = 20.dp,
                                     shape = V2Shapes.Field,
                                     backgroundColor = colors.field,
-                                    contentColor = colors.textMuted,
+                                    contentColor = colors.textSecondary,
                                 )
                             }
                         }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ContentCopy
@@ -176,7 +175,7 @@ fun V2SecretPathField(
                     onClick = onCopy,
                     size = 34.dp,
                     iconSize = 16.dp,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = V2Shapes.Small,
                     contentColor = colors.textPrimary,
                 )
                 if (onOpen != null) {
@@ -186,7 +185,7 @@ fun V2SecretPathField(
                         onClick = onOpen,
                         size = 34.dp,
                         iconSize = 16.dp,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = V2Shapes.Small,
                         contentColor = colors.textPrimary,
                     )
                 }
@@ -207,7 +206,7 @@ fun V2SecretPathField(
                         onClick = onRefresh,
                         size = 34.dp,
                         iconSize = 16.dp,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = V2Shapes.Small,
                         contentColor = colors.textPrimary,
                     )
                 }

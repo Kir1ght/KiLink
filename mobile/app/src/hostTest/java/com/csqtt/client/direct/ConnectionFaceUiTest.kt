@@ -1,11 +1,9 @@
 package com.csqtt.client.direct
 
 import android.graphics.Bitmap
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import com.csqtt.client.ui.v2.design.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
 import com.csqtt.client.ui.v2.components.KiriConnectionCard
 import org.junit.Assert.*
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -31,13 +29,13 @@ import java.io.File
 class ConnectionFaceUiTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun originalColourAndWhiteRingAppearTogetherAndDropOnLoss() {
+    @Test fun portraitAndAccentRingAppearTogetherAndDropOnLoss() {
         val confirmed = mutableStateOf(false)
         compose.mainClock.autoAdvance = false
         lateinit var hostView: android.view.View
         compose.setContent {
             hostView = androidx.compose.ui.platform.LocalView.current
-            MaterialTheme(colorScheme = darkColorScheme(surfaceContainerLow = Color(0xff080808), outlineVariant = Color(0xff303030))) {
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 KiriConnectionCard("VK", "test", "", "", confirmed.value, false, true) { confirmed.value = !confirmed.value }
             }
         }
@@ -96,9 +94,9 @@ class ConnectionFaceUiTest {
         flag(false)
         ticks(1)
         val lost = capture("lost")
-        assertTrue("neutral face: $idle",idle.first < 0.1 && idle.second in 45..51)
+        assertTrue("neutral face: $idle",idle.first < 0.1 && idle.second < 140)
         assertTrue("halfway: $middle; final: $success",
-            middle.first > 2 && middle.first < success.first * 0.8 && middle.second in 60..200)
+            middle.first > 2 && middle.first < success.first * 0.8 && middle.second in idle.second+1 until success.second)
         assertTrue("connected: $success",success.first > 10 && success.second >= 245)
         assertEquals(success,held)
         assertEquals(idle,lost)
@@ -113,7 +111,7 @@ class ConnectionFaceUiTest {
         val disconnected = capture("disconnected")
         assertEquals(success, connectedAgain)
         assertTrue("reverse halfway: $reverse",
-            reverse.first > 2 && reverse.first < success.first * 0.8 && reverse.second in 60..200)
+            reverse.first > 2 && reverse.first < success.first * 0.8 && reverse.second in idle.second+1 until success.second)
         assertEquals(idle, disconnected)
     }
 

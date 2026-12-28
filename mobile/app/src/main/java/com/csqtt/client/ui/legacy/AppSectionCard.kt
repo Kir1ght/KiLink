@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,9 +35,9 @@ fun appSectionCardBorderColor(): Color {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.22f
     return if (isDark) {
-        colors.outlineVariant.copy(alpha = 0.32f)
+        colors.outlineVariant.copy(alpha = Emphasis.Subtle)
     } else {
-        colors.outlineVariant.copy(alpha = 0.24f)
+        colors.outlineVariant.copy(alpha = Emphasis.Subtle)
     }
 }
 
@@ -51,7 +52,7 @@ fun AppSectionCard(
         shape = CsqttShapes.Card,
         color = appSectionCardColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, appSectionCardBorderColor()),
+        border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
         shadowElevation = if (MaterialTheme.colorScheme.background.luminance() < 0.22f) 4.dp else 10.dp,
         tonalElevation = if (MaterialTheme.colorScheme.background.luminance() < 0.22f) 0.dp else 2.dp,
         modifier = modifier.fillMaxWidth()

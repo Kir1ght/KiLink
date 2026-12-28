@@ -2,6 +2,7 @@
 
 package com.csqtt.client.ui.v2.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -137,17 +137,17 @@ fun V2TurnSubnetsDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = V2Shapes.Sheet,
         containerColor = colors.bottomSurface,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = V2Theme.colors.scrim,
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(top = 10.dp, bottom = 4.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(V2Shapes.Pill)
-                    .background(colors.textMuted.copy(alpha = 0.4f)),
+                    .background(colors.textSecondary.copy(alpha = Emphasis.Disabled)),
             )
         },
     ) {
@@ -173,7 +173,7 @@ fun V2TurnSubnetsDialog(
                     Icon(
                         imageVector = Icons.Filled.Dns,
                         contentDescription = null,
-                        tint = colors.contrast,
+                        tint = colors.accent,
                         modifier = Modifier.size(24.dp),
                     )
                     Text(
@@ -219,7 +219,7 @@ fun V2TurnSubnetsDialog(
 
                     Surface(
                         shape = V2Shapes.Row,
-                        color = if (isEligible) cardBg else colors.field.copy(alpha = 0.45f),
+                        color = if (isEligible) cardBg else colors.field.copy(alpha = Emphasis.Disabled),
                         contentColor = colors.textPrimary,
                         border = null,
                         tonalElevation = 0.dp,
@@ -250,7 +250,7 @@ fun V2TurnSubnetsDialog(
                                         fontWeight = if (isChecked) FontWeight.Bold else FontWeight.SemiBold,
                                         fontSize = 15.sp,
                                     ),
-                                    color = if (isEligible) colors.textPrimary else colors.textMuted,
+                                    color = if (isEligible) colors.textPrimary else colors.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -265,7 +265,7 @@ fun V2TurnSubnetsDialog(
                                         fontFamily = V2BodyFamily,
                                         fontSize = 12.sp,
                                     ),
-                                    color = if (isEligible) colors.textSecondary else colors.textMuted.copy(alpha = 0.6f),
+                                    color = if (isEligible) colors.textSecondary else colors.textSecondary.copy(alpha = Emphasis.Secondary),
                                 )
                             }
 

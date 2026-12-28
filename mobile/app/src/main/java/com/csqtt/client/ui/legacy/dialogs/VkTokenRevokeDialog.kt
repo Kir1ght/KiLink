@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,7 @@ internal fun VkTokenRevokeDialog(
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(0.92f),
         ) {
@@ -101,7 +102,7 @@ internal fun VkTokenRevokeDialog(
                         containerColor = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.primary,
                     ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.primary),
                 ) {
                     Text("Копировать токен", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
@@ -114,7 +115,7 @@ internal fun VkTokenRevokeDialog(
                         containerColor = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.error),
                 ) {
                     Text("Удалить токен", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }

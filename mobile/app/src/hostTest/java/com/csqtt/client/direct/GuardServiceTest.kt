@@ -1,5 +1,7 @@
 package com.csqtt.client.direct
 
+import com.csqtt.client.ui.v2.design.Appearance
+
 import android.app.Application
 import android.app.Service
 import android.content.Intent
@@ -26,6 +28,7 @@ class GuardServiceTest {
         store.saveConnectionPassword("demo value",3)
         store.saveProfileParticipantLink(3,com.csqtt.client.ui.legacy.utils.formatCsqttLink(
             "vpn.example",9000,"fixture",token = "must-stay-on-device"))
+        store.saveAppearance(Appearance.read("amoled", "mint", "soft"))
         val profiles = store.exportConnections()
         val link = profiles.getJSONObject("3").getString("csqtt_link")
         val parsed = requireNotNull(com.csqtt.client.ui.legacy.utils.parseCsqttLink(link))
@@ -35,8 +38,17 @@ class GuardServiceTest {
         assertFalse(profiles.toString().contains("vk_access_token"))
         store.saveProfileName(3,"Renamed")
         store.saveActiveProfile(0)
+        store.saveAppearance(Appearance())
         store.restoreConnections(profiles)
         val result = store.exportConnections()
+        val look = result.getJSONObject("appearance")
+        assertEquals("AMOLED", look.getString("mode"))
+        assertEquals("MINT", look.getString("palette"))
+        assertEquals("SOFT", look.getString("style"))
+        profiles.remove("appearance")
+        store.restoreConnections(profiles)
+        assertEquals("SOFT", store.exportConnections().getJSONObject("appearance").getString("style"))
+        store.saveAppearance(Appearance())
         assertEquals(3,result.getInt("active"))
         assertEquals("Office",result.getJSONObject("3").getString("profile_name"))
         assertEquals("demo value",result.getJSONObject("3").getString("connection_password_local"))

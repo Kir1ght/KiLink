@@ -1,0 +1,94 @@
+/* A palette supplies only the foreground pair and portrait tint. */
+:root {
+  --day:#604198; --night:#d1b7fa; --hue:-49deg;
+  --spectrum-a:#247162; --spectrum-b:#95d9c7;
+}
+:root[data-palette=rose] {--day:#953960;--night:#f4adc9;--hue:0deg}
+:root[data-palette=mint] {--day:#196451;--night:#94d8be;--hue:-158deg;--spectrum-a:#604198;--spectrum-b:#d1b7fa}
+:root[data-palette=blue] {--day:#325794;--night:#afcaff;--hue:-92deg}
+/* Browsers expose a system accent, not Android's wallpaper tones. Clamp both ends. */
+@supports (color: color-mix(in srgb, AccentColor, black)) {
+  :root[data-palette=monet] {
+    --day:color-mix(in srgb,AccentColor 30%,#101016);
+    --night:color-mix(in srgb,AccentColor 24%,white);
+    --hue:0deg;
+  }
+}
+:root {
+  font:14px/1.45 Inter,"Noto Sans","DejaVu Sans",sans-serif;
+  color-scheme:dark;
+  --canvas:#101014; --low:#19191d; --mid:#202024; --high:#27272c; --top:#303035;
+  --borderSubtle:#41414b; --textPrimary:#f6f5fa; --textSecondary:#c1c0c9;
+  --accent:var(--night); --ink:#101016; --cyan:var(--spectrum-b); --warning:#f4c486;
+  --marker:#9d9da9; --track:#82818d; --thumb:#101014; --glint:#ffffff57;
+  --markerBorder:1px solid var(--marker); --progressBorder:3px solid transparent;
+  --shade:#08080bab; --shadow:#0003; --imageGlow:color-mix(in srgb,var(--accent) 15%,transparent);
+  --focus:2px solid var(--accent); --hairline:1px solid var(--borderSubtle);
+  --disabled:.68; --wash:color-mix(in srgb,var(--accent) 7%,transparent);
+  --radiusPill:999px; --radiusCircle:50%; --radiusSmall:8px;
+  --dialogShadow:0 12px 42px var(--shadow);
+  --accentSoft:color-mix(in srgb, var(--accent) 10%, var(--low));
+  --graphStrong:.32; --graphSoft:.06; --graphSecond:.19; --graphFade:.03;
+}
+:root.light {
+  color-scheme:light;
+  --canvas:#ffffff; --low:#fbfbfc; --mid:#f6f6f8; --high:#f1f1f4; --top:#ededef;
+  --borderSubtle:#d7d6de; --textPrimary:#1a1921; --textSecondary:#51515c;
+  --accent:var(--day); --ink:white; --cyan:var(--spectrum-a); --warning:#764400;
+  --marker:#71717c; --track:#676773; --thumb:white; --glint:#fff;
+  --shadow:#32244116;
+}
+:root[data-brightness=amoled] {
+  --canvas:#000000; --low:#0b0b0d; --mid:#0f0f12; --high:#121216; --top:#141418;
+  --borderSubtle:#303036; --shadow:transparent; --wash:color-mix(in srgb,var(--accent) 2%,transparent);
+}
+/* Material alters shapes and paint; paddings and grid tracks live in panel.css. */
+:root {
+  --surface:color-mix(in srgb,var(--accent) 2%,var(--low));
+  --surfaceElevated:color-mix(in srgb,var(--accent) 3%,var(--high));
+  --cornerRadius:20px; --controlRadius:12px; --blurIntensity:0px;
+  --depth:none; --sheen:linear-gradient(transparent,transparent);
+  --tint:radial-gradient(ellipse 42% 170% at 0% 50%,var(--accentSoft),transparent);
+}
+:root[data-brightness=amoled],:root[data-material=soft] {
+  --surface:var(--low); --surfaceElevated:var(--high);
+  --tint:linear-gradient(transparent,transparent);
+}
+:root[data-material=soft] {
+  --cornerRadius:12px; --controlRadius:8px; --depth:0 1px 2px var(--shadow);
+}
+:root[data-material=glass] {
+  --surface:color-mix(in srgb,var(--mid) 92%,transparent);
+  --surfaceElevated:var(--high); --cornerRadius:24px; --controlRadius:14px;
+  --sheen:linear-gradient(125deg,var(--wash),transparent 48%,var(--wash));
+  --depth:inset 0 1px 0 var(--glint),0 6px 24px var(--shadow);
+  --textPrimary:#fff; --textSecondary:#d1d1d9;
+}
+:root.light[data-material=glass] {--textPrimary:#101016;--textSecondary:#454550}
+@supports (backdrop-filter:blur(1px)) {
+  :root[data-material=glass] {--blurIntensity:18px}
+}
+:root {
+  --bg:var(--canvas); --card:var(--surface); --field:var(--mid); --button:var(--surfaceElevated);
+  --line:var(--borderSubtle); --text:var(--textPrimary); --muted:var(--textSecondary);
+  --pink:var(--accent); --hover:var(--top); --soft:var(--accentSoft);
+}
+.card,dialog,.sample {
+  background:var(--sheen),var(--surface); border:var(--hairline); border-radius:var(--cornerRadius);
+  box-shadow:var(--depth);
+}
+:root[data-material=glass] :is(.card,dialog,.sample) {
+  backdrop-filter:blur(var(--blurIntensity)); position:relative;
+}
+:root[data-material=glass] dialog {position:fixed}
+@supports (mask-composite:exclude) {
+:root[data-material=glass] :is(.card,dialog,.sample)::after {
+  content:"";pointer-events:none;position:absolute;inset:0;border-radius:inherit;padding:1px;
+  background:linear-gradient(125deg,var(--glint),transparent 34%,transparent 78%,var(--wash));
+  mask:linear-gradient(black 0 0) content-box,linear-gradient(black 0 0);mask-composite:exclude;
+}
+}
+:root[data-material=glass] dialog {background-color:var(--low)}
+@media(prefers-reduced-transparency:reduce) {
+  :root[data-material=glass] {--surface:var(--mid);--blurIntensity:0px}
+}

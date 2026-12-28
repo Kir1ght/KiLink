@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -82,7 +81,7 @@ fun V2SettingRow(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                 ),
-                color = if (enabled) colors.textPrimary else colors.textMuted,
+                color = if (enabled) colors.textPrimary else colors.textSecondary,
             )
             trailing()
         }
@@ -106,15 +105,15 @@ fun V2Switch(
     val trackColor by animateColorAsState(
         targetValue = when {
             !enabled -> colors.field
-            checked -> colors.contrast
+            checked -> colors.accent
             else -> colors.field
         },
         label = "v2-switch-track",
     )
     val thumbColor by animateColorAsState(
         targetValue = when {
-            !enabled -> colors.textMuted
-            checked -> colors.onContrast
+            !enabled -> colors.textSecondary
+            checked -> colors.onAccent
             else -> colors.textSecondary
         },
         label = "v2-switch-thumb-color",
@@ -163,7 +162,7 @@ fun V2SwitchSetting(
                 iconSize = 16.dp,
                 shape = V2Shapes.Pill,
                 backgroundColor = Color.Transparent,
-                contentColor = V2Theme.colors.textMuted,
+                contentColor = V2Theme.colors.textSecondary,
             )
         }
         V2Switch(
@@ -200,9 +199,9 @@ fun V2DropdownPill(
                         Modifier
                     },
                 ),
-            shape = V2Shapes.Button,
+            shape = V2Shapes.Field,
             color = colors.field,
-            contentColor = if (enabled) colors.textPrimary else colors.textMuted,
+            contentColor = if (enabled) colors.textPrimary else colors.textSecondary,
             border = null,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
@@ -233,10 +232,11 @@ fun V2DropdownPill(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = colors.bottomSurface,
+            shape = V2Shapes.Card,
+            containerColor = colors.surfaceElevated,
             tonalElevation = 0.dp,
-            shadowElevation = 18.dp,
+            shadowElevation = V2Theme.surfaces.elevation,
+            border = V2Theme.surfaces.border,
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
@@ -261,7 +261,7 @@ fun V2DropdownPill(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                                     contentDescription = "Информация: $option",
-                                    tint = colors.textMuted,
+                                    tint = colors.textSecondary,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -304,7 +304,7 @@ fun V2DropdownSetting(
                 iconSize = 16.dp,
                 shape = V2Shapes.Pill,
                 backgroundColor = Color.Transparent,
-                contentColor = V2Theme.colors.textMuted,
+                contentColor = V2Theme.colors.textSecondary,
             )
         }
         V2DropdownPill(
@@ -341,14 +341,14 @@ fun V2ActionSetting(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                 ),
-                color = if (accent) colors.contrast else colors.textSecondary,
+                color = if (accent) colors.accent else colors.textSecondary,
             )
             androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(4.dp))
         }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = if (accent) colors.contrast else colors.textSecondary,
+            tint = if (accent) colors.accent else colors.textSecondary,
             modifier = Modifier.size(V2Sizes.IconSmall),
         )
     }
@@ -379,6 +379,6 @@ fun V2Chevron(
         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
         contentDescription = null,
         modifier = modifier.size(com.csqtt.client.ui.v2.design.V2Sizes.IconMedium),
-        tint = tint ?: com.csqtt.client.ui.v2.design.V2Theme.colors.textMuted,
+        tint = tint ?: com.csqtt.client.ui.v2.design.V2Theme.colors.textSecondary,
     )
 }

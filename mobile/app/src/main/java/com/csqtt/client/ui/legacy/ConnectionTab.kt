@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.runtime.collectAsState
 import com.csqtt.client.direct.Direct
 import com.csqtt.client.direct.DirectPanel
@@ -41,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.res.painterResource
@@ -374,7 +374,7 @@ private fun TunnelUptimeText(tunnelRunning: Boolean) {
         color = if (tunnelRunning) {
             MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = Emphasis.Secondary)
         },
     )
 }

@@ -140,7 +140,7 @@ fun V2SecretsDialog(
                 Icon(
                     imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                     contentDescription = null,
-                    tint = colors.textMuted,
+                    tint = colors.textSecondary,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(

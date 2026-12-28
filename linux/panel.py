@@ -47,6 +47,7 @@ from profiles import (
 CLIENT_ERRORS = (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError, OverflowError)
 SYSTEM_ERRORS = (OSError, HTTPException, subprocess.SubprocessError)
 ASSETS = {"/": ("index.html", "text/html"), "/panel.js": ("panel.js", "text/javascript"),
+          "/theme.js": ("theme.js", "text/javascript"), "/theme.css": ("theme.css", "text/css"),
           "/panel.css": ("panel.css", "text/css"), "/kiri_expression.png": ("kiri_expression.png", "image/png")}
 
 
@@ -467,7 +468,6 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 1500000:
                 return self.send(413)
             data = json.loads(self.rfile.read(size))
-            self.server.idle = time.monotonic()
             panel = self.server.panel
             with panel.lock:
                 result = panel.command(data)
@@ -488,7 +488,6 @@ class LocalServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.key = secrets.token_urlsafe(32).encode()
-        self.idle = time.monotonic()
         self.panel = Panel()
         self.timeout = 2
 
@@ -515,6 +514,20 @@ def open_again(listener, start):
         if same_user(conn):
             conn.sendall(b"1")
             webbrowser.open(start.as_uri())
+
+
+def serve(server, listener, start):
+    # Hidden/suspended tabs do not poll. Their absence says nothing about
+    # the user's intent to close the panel. Wait without a periodic wakeup.
+    while True:
+        ready, _, _ = select.select([server, listener], [], [])
+        if server in ready:
+            server.handle_request()
+        if listener in ready:
+            try:
+                open_again(listener, start)
+            except OSError:
+                continue
 
 
 def main():
@@ -546,15 +559,7 @@ def main():
         print("Ctrl+C закрывает панель, VPN продолжает работу.")
         try:
             webbrowser.open(start.as_uri())
-            while time.monotonic() - server.idle < 1800:
-                ready, _, _ = select.select([server, listener], [], [], 2)
-                if server in ready:
-                    server.handle_request()
-                if listener in ready:
-                    try:
-                        open_again(listener, start)
-                    except OSError:
-                        continue
+            serve(server, listener, start)
         except KeyboardInterrupt:
             pass
 

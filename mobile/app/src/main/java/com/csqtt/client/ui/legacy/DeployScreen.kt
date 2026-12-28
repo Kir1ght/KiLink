@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -33,7 +34,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,7 +42,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.csqtt.client.CSQTTTheme
+import com.csqtt.client.ui.v2.design.CsqttV2Theme
 import com.csqtt.client.CsqttConstants
 import com.csqtt.client.R
 import com.csqtt.client.ui.legacy.components.CsqttScreen
@@ -50,7 +50,6 @@ import com.csqtt.client.ui.legacy.components.CsqttSettingRow
 import com.csqtt.client.ui.legacy.design.CsqttShapes
 import com.csqtt.client.ui.legacy.design.CsqttSizes
 import com.csqtt.client.ui.legacy.design.CsqttSpacing
-import com.csqtt.client.ui.legacy.design.CsqttTheme
 
 @Composable
 internal fun DeployScreen(
@@ -112,13 +111,13 @@ internal fun DeployScreen(
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = CsqttShapes.Pill,
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = Emphasis.Disabled),
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                             ),
                             border = BorderStroke(
                                 1.dp,
                                 if (state.sshKeysFilled < 1) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                else MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled),
                             ),
                         ) {
                             Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -198,7 +197,7 @@ internal fun DeployScreen(
                         Text(
                             text = "Секретный путь и ссылка панели",
                             style = MaterialTheme.typography.bodyLarge,
-                            color = if (!state.isDeploying) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                            color = if (!state.isDeploying) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = Emphasis.Disabled),
                             modifier = Modifier.padding(top = 6.dp),
                         )
                         Box(
@@ -215,7 +214,7 @@ internal fun DeployScreen(
                                 singleLine = false,
                                 minLines = 2,
                                 maxLines = 2,
-                                textColor = if (!state.isDeploying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                textColor = if (!state.isDeploying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = Emphasis.Disabled),
                                 modifier = Modifier.fillMaxWidth(),
                                 trailingContent = {
                                     IconButton(
@@ -375,7 +374,7 @@ private fun DeployProgressCard(
 @Preview(name = "Deploy dark", widthDp = 720, heightDp = 900, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun DeployScreenPreview() {
-    com.csqtt.client.CSQTTTheme(themeMode = CsqttConstants.Theme.MODE_DARK) {
+    CsqttV2Theme {
         DeployScreen(
             state = DeployUiState(
                 host = "vpn.example.com",

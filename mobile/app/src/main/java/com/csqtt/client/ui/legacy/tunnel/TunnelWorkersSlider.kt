@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.V2Theme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -44,7 +45,6 @@ import kotlin.math.roundToInt
 import androidx.compose.runtime.rememberUpdatedState
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.graphics.Color
 
 @Composable
 internal fun TunnelWorkersControl(
@@ -89,7 +89,7 @@ internal fun TunnelWorkersControl(
                 text = if (isFixed) fixedWorkers.toString() else localValue.toInt().toString(),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF2563EB),
+                color = V2Theme.colors.accent,
             )
         }
         if (!isFixed) {

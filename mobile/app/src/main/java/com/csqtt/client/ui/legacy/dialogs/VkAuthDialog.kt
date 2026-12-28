@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import android.graphics.Outline
 import android.view.View
 import android.view.ViewGroup
@@ -130,7 +131,7 @@ internal fun VkAuthDialog(
                 shape = CsqttShapes.Dialog,
                 color = appSectionCardColor(),
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, appSectionCardBorderColor()),
+                border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
                 tonalElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.94f),
             ) {

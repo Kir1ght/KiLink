@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,13 +27,6 @@ import com.csqtt.client.LogEntry
 import com.csqtt.client.LogLevel
 import com.csqtt.client.ui.legacy.design.CsqttShapes
 import com.csqtt.client.ui.legacy.design.CsqttSpacing
-import com.csqtt.client.ui.legacy.design.CsqttTheme
-
-private data class TagColors(
-    val background: Color,
-    val text: Color,
-    val border: Color = Color.Transparent,
-)
 
 private fun isErrorLog(tag: String, level: LogLevel, isError: Boolean): Boolean {
     return isError || level == LogLevel.ERR ||
@@ -52,26 +47,11 @@ private fun isGreenLog(tag: String, level: LogLevel, isError: Boolean): Boolean 
         (tag.contains("ДЕПЛОЙ", ignoreCase = true) && (level == LogLevel.OK || level == LogLevel.NET))
 }
 
-private fun resolveTagColors(isGreen: Boolean, isError: Boolean): TagColors {
-    if (isError) {
-        return TagColors(
-            background = Color(0xFF3E1218),
-            text = Color(0xFFFF897D),
-            border = Color(0xFF681D26),
-        )
-    }
-    if (isGreen) {
-        return TagColors(
-            background = Color(0xFF052E16),
-            text = Color(0xFF4ADE80),
-            border = Color(0xFF14532D),
-        )
-    }
-    return TagColors(
-        background = Color(0xFF0A223D),
-        text = Color(0xFF3DBFFD),
-        border = Color(0xFF1475FD),
-    )
+@Composable
+private fun resolveTagColors(isGreen: Boolean, isError: Boolean) = when {
+    isError -> V2Theme.colors.errorTag
+    isGreen -> V2Theme.colors.successTag
+    else -> V2Theme.colors.infoTag
 }
 
 private fun parseMessageTag(rawMessage: String, level: LogLevel): Pair<String, String> {
@@ -133,7 +113,7 @@ internal fun LogLine(
     entry: LogEntry,
     modifier: Modifier = Modifier,
 ) {
-    val terminalColors = CsqttTheme.extendedColors
+    val terminalColors = V2Theme.colors
     val level = entry.level ?: when {
         entry.isError -> LogLevel.ERR
         entry.priority <= 2 -> LogLevel.OK
@@ -150,17 +130,17 @@ internal fun LogLine(
     val tagColors = resolveTagColors(isGreen = isGreen, isError = isError)
 
     val bodyColor = when {
-        isError -> terminalColors.terminalError
-        isGreen -> terminalColors.terminalSuccess
-        else -> terminalColors.terminalText
+        isError -> terminalColors.error
+        isGreen -> terminalColors.success
+        else -> terminalColors.textPrimary
     }
 
-    val annotatedBody = remember(body, bodyColor, terminalColors.terminalSuccess, terminalColors.terminalError) {
+    val annotatedBody = remember(body, bodyColor, terminalColors.success, terminalColors.error) {
         parseAnsiLogBody(
             text = body,
             defaultColor = bodyColor,
-            greenColor = terminalColors.terminalSuccess,
-            redColor = terminalColors.terminalError,
+            greenColor = terminalColors.success,
+            redColor = terminalColors.error,
         )
     }
 
@@ -175,7 +155,7 @@ internal fun LogLine(
             shape = CsqttShapes.Pill,
             color = tagColors.background,
             contentColor = tagColors.text,
-            border = BorderStroke(1.dp, tagColors.border),
+            border = BorderStroke(Emphasis.Hairline, tagColors.border),
             modifier = Modifier.defaultMinSize(minHeight = 22.dp),
         ) {
             Box(
@@ -210,9 +190,9 @@ internal fun LogLine(
         if (entry.count > 1) {
             Surface(
                 shape = CsqttShapes.Pill,
-                color = Color(0xFF142438),
-                contentColor = Color(0xFF3DBFFD),
-                border = BorderStroke(1.dp, Color(0xFF1E4976)),
+                color = V2Theme.colors.infoTag.background,
+                contentColor = V2Theme.colors.infoTag.text,
+                border = BorderStroke(Emphasis.Hairline, V2Theme.colors.infoTag.border),
                 modifier = Modifier.defaultMinSize(minHeight = 18.dp),
             ) {
                 Box(

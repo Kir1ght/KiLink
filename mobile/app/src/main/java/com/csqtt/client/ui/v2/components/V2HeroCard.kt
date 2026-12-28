@@ -49,11 +49,11 @@ fun V2HeroCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = V2Shapes.Hero,
-        color = colors.bottomSurface,
+        color = V2Theme.surfaces.card,
         contentColor = colors.textPrimary,
-        border = null,
+        border = V2Theme.surfaces.border,
         tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+        shadowElevation = V2Theme.surfaces.elevation,
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -101,9 +101,9 @@ fun V2HeroCard(
                             shape = V2Shapes.Pill,
                             color = colors.field,
                             contentColor = colors.textPrimary,
-                            border = null,
+                            border = V2Theme.surfaces.border,
                             tonalElevation = 0.dp,
-                            shadowElevation = 0.dp,
+                            shadowElevation = V2Theme.surfaces.elevation,
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp),

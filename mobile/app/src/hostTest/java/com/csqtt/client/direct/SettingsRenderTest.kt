@@ -7,15 +7,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.csqtt.client.CsqttApplication
 import com.csqtt.client.SettingsStore
-import com.csqtt.client.ui.v2.design.CsqttV2Theme
+import com.csqtt.client.ui.v2.design.*
 import com.csqtt.client.ui.v2.screens.routing.V2RoutingScreen
 import com.csqtt.client.ui.v2.screens.settings.V2SettingsScreen
 import java.io.File
@@ -34,15 +36,54 @@ class SettingsRenderTest {
     @get:Rule val compose = createComposeRule()
     private lateinit var view: View
 
+    @Test fun liveAppearanceAndPersistence() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = SettingsStore(context)
+        val original = runBlocking { store.appearance.first() }
+        try {
+            compose.setContent {
+                view = LocalView.current
+                val appearance = store.appearance.collectAsState(original).value
+                CsqttV2Theme(appearance) {
+                    Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
+                        V2SettingsScreen(store, "2.5.0", {}, {})
+                    }
+                }
+            }
+            fun pick(label: String, value: String) {
+                compose.onNodeWithText(label).performScrollTo().performClick()
+                compose.onNodeWithText(value).performClick()
+                compose.waitForIdle()
+            }
+            compose.onNodeWithText("Внешний вид").performScrollTo().performClick()
+            pick("Яркость", "Светлая")
+            pick("Палитра", "Шалфей")
+            pick("Поверхности", "Soft Minimal")
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Светлая · Шалфей · Soft Minimal").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Пример").performScrollTo()
+            frame("theme-day","Пример", "Палитра", "Шалфей")
+            pick("Яркость", "AMOLED")
+            pick("Палитра", "Роза")
+            pick("Поверхности", "Liquid Glass")
+            compose.waitUntil(5000) { compose.onAllNodesWithText("AMOLED · Роза · Liquid Glass").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Пример").performScrollTo()
+            frame("theme-oled","Пример", "Палитра", "Роза")
+            val expected = Appearance(Brightness.AMOLED, Palette.ROSE, SurfaceStyle.GLASS)
+            compose.waitUntil(5000) { runBlocking { SettingsStore(context).appearance.first() } == expected }
+        } finally {
+            runBlocking { store.saveAppearance(original) }
+        }
+    }
+
     private fun render(routing: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         compose.setContent {
             view = LocalView.current
             val store = remember { SettingsStore(context) }
-            CsqttV2Theme(themePalette = "focsq") {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    if (routing) V2RoutingScreen(store, "2.4.9", {})
-                    else V2SettingsScreen(store, "2.4.9", {}, {})
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
+                Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
+                    if (routing) V2RoutingScreen(store, "2.5.0", {})
+                    else V2SettingsScreen(store, "2.5.0", {}, {})
                 }
             }
         }
@@ -69,9 +110,9 @@ class SettingsRenderTest {
             for (y in bounds.top.toInt() until bounds.bottom.toInt()) {
                 for (x in bounds.left.toInt() until bounds.right.toInt()) {
                     val pixel = image.getPixel(x, y)
-                    val green = pixel ushr 8 and 255
-                    if (green > 150) bright++
-                    if (green < 90) dark++
+                    val luma = (pixel ushr 16 and 255) * .213 + (pixel ushr 8 and 255) * .715 + (pixel and 255) * .072
+                    if (luma > 150) bright++
+                    if (luma < 98) dark++
                 }
             }
             assertTrue("$name: $label ($bright light, $dark dark)", bright > 25 && dark > 25)

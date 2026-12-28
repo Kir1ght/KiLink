@@ -56,7 +56,7 @@ fun V2TextField(
                 .padding(horizontal = 16.dp, vertical = if (singleLine) 0.dp else 12.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         ) {
-            val defaultTextColor = if (enabled) colors.textPrimary else colors.textMuted
+            val defaultTextColor = if (enabled) colors.textPrimary else colors.textSecondary
             val resolvedStyle = (textStyle ?: MaterialTheme.typography.bodyLarge.copy(
                 fontFamily = V2BodyFamily,
                 fontWeight = FontWeight.ExtraBold,
@@ -79,7 +79,7 @@ fun V2TextField(
                         if (value.isEmpty()) {
                             Text(
                                 text = placeholder,
-                                style = resolvedStyle.copy(color = colors.textMuted),
+                                style = resolvedStyle.copy(color = colors.textSecondary),
                                 maxLines = if (singleLine) 1 else maxLines,
                                 overflow = TextOverflow.Ellipsis,
                             )

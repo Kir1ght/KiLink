@@ -1,5 +1,8 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
+import com.csqtt.client.ui.v2.design.V2Shapes
 import android.content.pm.PackageManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -22,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import android.widget.Toast
@@ -499,7 +501,7 @@ fun ExceptionsTab(
                     text = "Маршрутизация синхронизирована с сервером",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF2563EB),
+                    color = V2Theme.colors.accent,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -550,7 +552,7 @@ fun ExceptionsTab(
                     ),
                     border = BorderStroke(
                         1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled),
                     ),
                 ) {
                     Icon(
@@ -614,7 +616,7 @@ fun ExceptionsTab(
                         text = "Маршрутизация синхронизирована с сервером",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF2563EB),
+                        color = V2Theme.colors.accent,
                     )
                 } else {
                     OutlinedButton(
@@ -630,7 +632,7 @@ fun ExceptionsTab(
                         ),
                         border = BorderStroke(
                             1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled),
                         ),
                     ) {
                         Icon(
@@ -684,7 +686,7 @@ fun ExceptionsTab(
                         text = "Маршрутизация синхронизирована с сервером",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF2563EB),
+                        color = V2Theme.colors.accent,
                     )
                 } else {
                     OutlinedButton(
@@ -700,7 +702,7 @@ fun ExceptionsTab(
                         ),
                         border = BorderStroke(
                             1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled),
                         ),
                     ) {
                         Icon(
@@ -758,7 +760,7 @@ fun ExceptionsTab(
                         ),
                         border = BorderStroke(
                             1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Disabled),
                         ),
                     ) {
                         Icon(
@@ -790,7 +792,7 @@ fun ExceptionsTab(
                     shape = CsqttShapes.Dialog,
                     color = appSectionCardColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, appSectionCardBorderColor()),
+                    border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth(0.95f)
@@ -849,8 +851,8 @@ fun ExceptionsTab(
                                         .height(CsqttSizes.ControlHeight),
                                     shape = CsqttShapes.Pill,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF1475FD),
-                                        contentColor = Color.White,
+                                        containerColor = V2Theme.colors.accent,
+                                        contentColor = V2Theme.colors.onAccent,
                                     ),
                                     enabled = isMigrationReady,
                                 ) {
@@ -879,7 +881,7 @@ fun ExceptionsTab(
                                     ),
                                     border = BorderStroke(
                                         1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled),
                                     ),
                                     enabled = isMigrationReady,
                                 ) {
@@ -901,8 +903,8 @@ fun ExceptionsTab(
                                         .height(CsqttSizes.ControlHeight),
                                     shape = CsqttShapes.Pill,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF1475FD),
-                                        contentColor = Color.White,
+                                        containerColor = V2Theme.colors.accent,
+                                        contentColor = V2Theme.colors.onAccent,
                                     ),
                                     enabled = isMigrationReady,
                                 ) {
@@ -931,7 +933,7 @@ fun ExceptionsTab(
                                     ),
                                     border = BorderStroke(
                                         1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled),
                                     ),
                                     enabled = isMigrationReady,
                                 ) {
@@ -1060,7 +1062,7 @@ fun ExceptionsTab(
                     shape = CsqttShapes.Dialog,
                     color = appSectionCardColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, appSectionCardBorderColor()),
+                    border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
                     tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth(0.92f),
                 ) {
@@ -1150,7 +1152,7 @@ fun ExceptionsTab(
                     shape = CsqttShapes.Dialog,
                     color = appSectionCardColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, appSectionCardBorderColor()),
+                    border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth(0.95f)
@@ -1210,8 +1212,8 @@ fun ExceptionsTab(
                                         .height(CsqttSizes.ControlHeight),
                                     shape = CsqttShapes.Pill,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF1475FD),
-                                        contentColor = Color.White,
+                                        containerColor = V2Theme.colors.accent,
+                                        contentColor = V2Theme.colors.onAccent,
                                     ),
                                 ) {
                                     Text(
@@ -1235,7 +1237,7 @@ fun ExceptionsTab(
                                     ),
                                     border = BorderStroke(
                                         1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled),
                                     ),
                                 ) {
                                     Text(
@@ -1256,8 +1258,8 @@ fun ExceptionsTab(
                                         .height(CsqttSizes.ControlHeight),
                                     shape = CsqttShapes.Pill,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF1475FD),
-                                        contentColor = Color.White,
+                                        containerColor = V2Theme.colors.accent,
+                                        contentColor = V2Theme.colors.onAccent,
                                     ),
                                 ) {
                                     Text(
@@ -1281,7 +1283,7 @@ fun ExceptionsTab(
                                     ),
                                     border = BorderStroke(
                                         1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled),
                                     ),
                                 ) {
                                     Text(
@@ -1298,8 +1300,8 @@ fun ExceptionsTab(
                         if (!domainIsWhiteMode) {
                             Surface(
                                 shape = CsqttShapes.Control,
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = Emphasis.Disabled),
+                                border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Subtle)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 CsqttSettingRow(
@@ -1333,7 +1335,7 @@ fun ExceptionsTab(
                             }
                         }
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled))
 
                         OutlinedTextField(
                             value = if (domainIsWhiteMode) domainInputTextWhite else domainInputTextBlack,
@@ -1355,7 +1357,7 @@ fun ExceptionsTab(
                             placeholder = {
                                 Text("Введите домены списком, через запятую или пробел:\nyandex.ru, mail.ru\nkinopoisk.ru")
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = V2Shapes.Small,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
@@ -1461,7 +1463,7 @@ fun ExceptionsTab(
                     shape = CsqttShapes.Dialog,
                     color = appSectionCardColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, appSectionCardBorderColor()),
+                    border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth(0.95f)
@@ -1521,8 +1523,8 @@ fun ExceptionsTab(
                                         .height(CsqttSizes.ControlHeight),
                                     shape = CsqttShapes.Pill,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF1475FD),
-                                        contentColor = Color.White,
+                                        containerColor = V2Theme.colors.accent,
+                                        contentColor = V2Theme.colors.onAccent,
                                     ),
                                 ) {
                                     Text(
@@ -1546,7 +1548,7 @@ fun ExceptionsTab(
                                     ),
                                     border = BorderStroke(
                                         1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled),
                                     ),
                                 ) {
                                     Text(
@@ -1567,8 +1569,8 @@ fun ExceptionsTab(
                                         .height(CsqttSizes.ControlHeight),
                                     shape = CsqttShapes.Pill,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF1475FD),
-                                        contentColor = Color.White,
+                                        containerColor = V2Theme.colors.accent,
+                                        contentColor = V2Theme.colors.onAccent,
                                     ),
                                 ) {
                                     Text(
@@ -1592,7 +1594,7 @@ fun ExceptionsTab(
                                     ),
                                     border = BorderStroke(
                                         1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled),
                                     ),
                                 ) {
                                     Text(
@@ -1606,7 +1608,7 @@ fun ExceptionsTab(
                             }
                         }
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled))
 
                         OutlinedTextField(
                             value = if (ipIsWhiteMode) ipInputTextWhite else ipInputTextBlack,
@@ -1628,7 +1630,7 @@ fun ExceptionsTab(
                             placeholder = {
                                 Text("1.2.3.4/32\n1.2.3.4\n1.2.3.4-1.2.3.255")
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = V2Shapes.Small,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
@@ -1709,7 +1711,7 @@ fun ExceptionsTab(
                     shape = CsqttShapes.Dialog,
                     color = appSectionCardColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, appSectionCardBorderColor()),
+                    border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
                     tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth(0.92f),
                 ) {
@@ -1745,8 +1747,8 @@ fun ExceptionsTab(
 
                         Surface(
                             shape = CsqttShapes.Control,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = Emphasis.Disabled),
+                            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Subtle)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -1778,8 +1780,8 @@ fun ExceptionsTab(
 
                         Surface(
                             shape = CsqttShapes.Control,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = Emphasis.Disabled),
+                            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Subtle)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -1811,8 +1813,8 @@ fun ExceptionsTab(
 
                         Surface(
                             shape = CsqttShapes.Control,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = Emphasis.Disabled),
+                            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Subtle)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(

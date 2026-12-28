@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -45,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.csqtt.client.CSQTTColors
 import com.csqtt.client.R
 import com.csqtt.client.ui.legacy.design.CsqttShapes
 import com.csqtt.client.ui.legacy.design.CsqttSpacing
@@ -96,8 +97,8 @@ internal fun InfoHeroCard(
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = CsqttShapes.Pill,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CSQTTColors.telegram,
-                    contentColor = Color.White,
+                    containerColor = V2Theme.colors.accent,
+                    contentColor = V2Theme.colors.onAccent,
                 ),
                 contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
@@ -115,7 +116,7 @@ internal fun InfoHeroCard(
                         text = "t.me/amurcanov_telegram",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = Color.White
+                        color = V2Theme.colors.onAccent
                     )
                 }
             }
@@ -125,15 +126,15 @@ internal fun InfoHeroCard(
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = CsqttShapes.Pill,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF1E293B),
-                    contentColor = Color.White,
+                    containerColor = V2Theme.colors.accent,
+                    contentColor = V2Theme.colors.onAccent,
                 ),
                 contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_crypto_logo),
                     contentDescription = "CRYPTO",
-                    tint = Color.White,
+                    tint = V2Theme.colors.onAccent,
                     modifier = Modifier.height(28.dp)
                 )
             }
@@ -191,7 +192,7 @@ internal fun ExpandableSectionCard(
             exit = shrinkVertically() + fadeOut(),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Subtle))
                 content()
             }
         }
@@ -207,7 +208,7 @@ internal fun WideActionTile(
 ) {
     Surface(
         shape = CsqttShapes.Card,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = Emphasis.Secondary),
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth().clip(CsqttShapes.Card).clickable(onClick = onClick),
     ) {
@@ -247,7 +248,7 @@ internal fun ProjectLinkRow(
 ) {
     Surface(
         shape = CsqttShapes.Card,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.64f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = Emphasis.Secondary),
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth().clip(CsqttShapes.Card).clickable(onClick = onClick),
     ) {

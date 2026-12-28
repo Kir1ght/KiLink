@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -36,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -75,7 +76,7 @@ fun CryptoDonateDialog(onDismiss: () -> Unit) {
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp
         ) {
             Column(
@@ -179,8 +180,8 @@ private fun CryptoAddressField(
 
         Surface(
             shape = CsqttShapes.Control,
-            color = if (isDark) Color(0xFF13171F) else Color(0xFFF1F3F7),
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.5f)),
+            color = V2Theme.colors.surface,
+            border = BorderStroke(Emphasis.Hairline, colors.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -209,8 +210,8 @@ private fun CryptoAddressField(
 
                 Surface(
                     shape = CsqttShapes.Pill,
-                    color = Color(0xFF121418),
-                    contentColor = Color.White,
+                    color = V2Theme.colors.accent,
+                    contentColor = V2Theme.colors.onAccent,
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CsqttShapes.Pill)
@@ -223,7 +224,7 @@ private fun CryptoAddressField(
                         Icon(
                             imageVector = Icons.Outlined.ContentCopy,
                             contentDescription = "Скопировать",
-                            tint = Color.White,
+                            tint = V2Theme.colors.onAccent,
                             modifier = Modifier.size(18.dp)
                         )
                     }

@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.legacy
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -85,7 +87,7 @@ fun FloatingToolbar(
     var editingProfileIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var editingProfileName by rememberSaveable { mutableStateOf("") }
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val settingsIconTint = if (isDarkTheme) Color.White else Color.Black
+    val settingsIconTint = V2Theme.colors.textPrimary
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -199,7 +201,7 @@ fun FloatingToolbar(
                 Surface(
                     shape = CsqttShapes.Dialog,
                     color = appSectionCardColor(),
-                    border = BorderStroke(1.dp, appSectionCardBorderColor()),
+                    border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
                     tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth(0.92f)
                 ) {
@@ -266,7 +268,7 @@ fun FloatingToolbar(
 
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled)
                     )
 
                     if (!csqttLinkMode) {
@@ -308,6 +310,7 @@ fun FloatingToolbar(
                             CsqttConstants.Theme.MODE_SYSTEM to "Система",
                             CsqttConstants.Theme.MODE_LIGHT to "Светлая",
                             CsqttConstants.Theme.MODE_DARK to "Тёмная",
+                            "amoled" to "AMOLED",
                         ),
                         enabled = true,
                         onSelected = onThemeChange,
@@ -334,7 +337,7 @@ fun FloatingToolbar(
                             ),
                             border = BorderStroke(
                                 1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled),
                             ),
                             contentPadding = PaddingValues(horizontal = 16.dp),
                         ) {
@@ -380,7 +383,7 @@ fun FloatingToolbar(
                 shape = CsqttShapes.Dialog,
                 color = appSectionCardColor(),
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, appSectionCardBorderColor()),
+                border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
                 tonalElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth(0.92f),
             ) {
@@ -421,7 +424,7 @@ fun FloatingToolbar(
                         shape = CsqttShapes.Control,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = Emphasis.Subtle),
                         ),
                         trailingIcon = {
                             IconButton(

@@ -1,5 +1,7 @@
 package com.csqtt.client.ui.v2.screens.logs
 
+import com.csqtt.client.ui.v2.design.V2Colors
+import com.csqtt.client.ui.v2.design.Emphasis
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -25,12 +27,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +70,6 @@ import com.csqtt.client.ui.v2.components.V2PillStyle
 import com.csqtt.client.ui.v2.components.V2TopBar
 import com.csqtt.client.ui.v2.design.TagColors
 import com.csqtt.client.ui.v2.design.V2MonoFamily
-import com.csqtt.client.ui.v2.design.V2Palette
 import com.csqtt.client.ui.v2.design.V2Shapes
 import com.csqtt.client.ui.v2.design.V2Sizes
 import com.csqtt.client.ui.v2.design.V2Spacing
@@ -107,19 +106,19 @@ fun V2LogsScreen(
                 .fillMaxWidth()
                 .padding(bottom = 10.dp),
             color = colors.bottomSurface,
-            contentColor = colors.terminalText,
-            shape = RoundedCornerShape(26.dp),
+            contentColor = colors.textPrimary,
+            shape = V2Shapes.Dialog,
             borderColor = null,
             contentPadding = PaddingValues(0.dp),
             contentModifier = Modifier.fillMaxSize(),
         ) {
-            V2LogsTerminal()
+            V2LogsContent()
         }
     }
 }
 
 @Composable
-private fun V2LogsTerminal() {
+private fun V2LogsContent() {
     val colors = V2Theme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -200,22 +199,22 @@ private fun V2LogsTerminal() {
                 verticalArrangement = Arrangement.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Terminal,
+                    painter = androidx.compose.ui.res.painterResource(com.csqtt.client.R.drawable.ic_v2_journal),
                     contentDescription = null,
-                    tint = colors.terminalMuted,
+                    tint = colors.textSecondary,
                     modifier = Modifier.size(38.dp),
                 )
                 Text(
                     text = "Логи пусты",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = colors.terminalText,
+                    color = colors.textPrimary,
                     modifier = Modifier.padding(top = 12.dp),
                 )
                 Text(
                     text = "Подключитесь, чтобы увидеть события",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.terminalMuted,
+                    color = colors.textSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -258,10 +257,10 @@ private fun V2LogsTerminal() {
                     }
                 },
                 shape = V2Shapes.Pill,
-                color = V2Palette.InkDarkElevated,
-                contentColor = V2Palette.OnInkDark,
-                border = BorderStroke(1.dp, V2Palette.OnInkDarkSubtle),
-                shadowElevation = 6.dp,
+                color = V2Theme.colors.surfaceElevated,
+                contentColor = colors.textPrimary,
+                border = BorderStroke(Emphasis.Hairline, V2Theme.colors.borderSubtle),
+                shadowElevation = V2Theme.surfaces.elevation,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -300,7 +299,7 @@ private fun V2LogsTerminal() {
                     Icon(
                         imageVector = Icons.Filled.Delete,
                         contentDescription = "Очистить логи",
-                        tint = colors.terminalText,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -328,7 +327,7 @@ private fun V2LogsTerminal() {
                     Icon(
                         imageVector = Icons.Outlined.ContentCopy,
                         contentDescription = "Скопировать последние логи",
-                        tint = colors.terminalText,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -372,28 +371,29 @@ private fun V2LogsTerminal() {
     }
 }
 
-private fun resolveTagColors(isSuccess: Boolean, isError: Boolean): TagColors {
+private fun resolveTagColors(colors: V2Colors, isSuccess: Boolean, isError: Boolean): TagColors {
     return when {
-        isError -> V2Palette.TagError
-        isSuccess -> V2Palette.TagSuccess
-        else -> V2Palette.TagInfo
+        isError -> colors.errorTag
+        isSuccess -> colors.successTag
+        else -> colors.infoTag
     }
 }
 
-private fun AnsiColor.toTerminalColor(defaultColor: Color, mutedColor: Color): Color = when (this) {
+private fun AnsiColor.toLogColor(colors: V2Colors, defaultColor: Color, mutedColor: Color): Color = when (this) {
     AnsiColor.DEFAULT -> defaultColor
     AnsiColor.BLACK, AnsiColor.BRIGHT_BLACK -> mutedColor
-    AnsiColor.RED, AnsiColor.BRIGHT_RED -> V2Palette.TagError.text
-    AnsiColor.GREEN, AnsiColor.BRIGHT_GREEN -> V2Palette.TagSuccess.text
-    AnsiColor.YELLOW, AnsiColor.BRIGHT_YELLOW -> V2Palette.TagWarning.text
+    AnsiColor.RED, AnsiColor.BRIGHT_RED -> colors.errorTag.text
+    AnsiColor.GREEN, AnsiColor.BRIGHT_GREEN -> colors.successTag.text
+    AnsiColor.YELLOW, AnsiColor.BRIGHT_YELLOW -> colors.warningTag.text
     AnsiColor.BLUE, AnsiColor.BRIGHT_BLUE,
     AnsiColor.MAGENTA, AnsiColor.BRIGHT_MAGENTA,
     AnsiColor.CYAN, AnsiColor.BRIGHT_CYAN,
-    -> V2Palette.TagInfo.text
+    -> colors.infoTag.text
     AnsiColor.WHITE, AnsiColor.BRIGHT_WHITE -> defaultColor
 }
 
 private fun annotatedLogBody(
+    colors: V2Colors,
     text: String,
     defaultColor: Color,
     mutedColor: Color,
@@ -406,8 +406,8 @@ private fun annotatedLogBody(
         segments.forEach { segment ->
             if (segment.text.isEmpty()) return@forEach
             val segmentColor = segment.rgb?.let { rgb ->
-                Color(0xFF000000.toInt() or rgb)
-            } ?: segment.color.toTerminalColor(defaultColor, mutedColor)
+                colors.logInk(rgb)
+            } ?: segment.color.toLogColor(colors, defaultColor, mutedColor)
             val style = if (segment.bold) {
                 SpanStyle(
                     color = segmentColor,
@@ -437,14 +437,15 @@ private fun V2LogLine(
     val isError = isErrorLog(rawTag, level, entry.isError)
     val isSuccess = isSuccessLog(rawTag, level, entry.isError)
 
-    val tagColors = resolveTagColors(isSuccess, isError)
-    val bodyColor = colors.terminalText
+    val tagColors = resolveTagColors(colors, isSuccess, isError)
+    val bodyColor = colors.textPrimary
 
-    val annotatedBody = remember(body, bodyColor, colors.terminalMuted) {
+    val annotatedBody = remember(body, colors) {
         annotatedLogBody(
+            colors = colors,
             text = body,
             defaultColor = bodyColor,
-            mutedColor = colors.terminalMuted,
+            mutedColor = colors.textSecondary,
         )
     }
     val time = remember(entry.timestampMs) { formatLogTime(entry.timestampMs) }
@@ -459,7 +460,7 @@ private fun V2LogLine(
         if (time.isNotEmpty()) {
             Text(
                 text = time,
-                color = colors.terminalMuted,
+                color = colors.textSecondary,
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 11.sp,
                     lineHeight = 17.sp,
@@ -509,8 +510,8 @@ private fun V2LogLine(
         if (entry.count > 1) {
             Surface(
                 shape = V2Shapes.Pill,
-                color = V2Palette.TagCount.background,
-                contentColor = V2Palette.TagCount.text,
+                color = colors.infoTag.background,
+                contentColor = colors.infoTag.text,
                 border = null,
                 modifier = Modifier.defaultMinSize(minHeight = 18.dp),
             ) {

@@ -12,7 +12,7 @@ import com.csqtt.client.QuickToggleTileService
 import com.csqtt.client.R
 import com.csqtt.client.SettingsStore
 import com.csqtt.client.TunVpnService
-import com.csqtt.client.ui.v2.design.CsqttV2Theme
+import com.csqtt.client.ui.v2.design.*
 import com.csqtt.client.ui.v2.screens.connection.V2ConnectionScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -34,7 +34,7 @@ class DirectUiTest {
     private fun render() {
         compose.setContent {
             val store = remember { SettingsStore(context) }
-            CsqttV2Theme(themePalette = "focsq") { V2ConnectionScreen(store,"V 2.0.0-r4",{}, {}) }
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) { V2ConnectionScreen(store,"V 2.0.0-r4",{}, {}) }
         }
     }
 
@@ -146,7 +146,7 @@ class DirectUiTest {
         }
         compose.setContent {
             val store = remember { SettingsStore(context) }
-            CsqttV2Theme(themePalette = "focsq") {
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 com.csqtt.client.ui.v2.screens.routing.V2RoutingScreen(store, "2.4.8", {})
             }
         }
@@ -162,7 +162,7 @@ class DirectUiTest {
 
     @Test fun authorAndProjectPrecedeUpstreamLicenses() {
         compose.setContent {
-            CsqttV2Theme(themePalette = "focsq") {
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 com.csqtt.client.ui.v2.screens.settings.V2AboutScreen("2.4.8",{})
             }
         }

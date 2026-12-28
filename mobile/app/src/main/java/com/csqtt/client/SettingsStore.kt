@@ -1,5 +1,7 @@
 package com.csqtt.client
 
+import com.csqtt.client.ui.v2.design.Appearance
+
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.datastore.preferences.core.MutablePreferences
@@ -14,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -295,6 +298,7 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
         private val THEME_MODE = stringPreferencesKey("theme_mode")
         private val IS_DYNAMIC_COLOR = booleanPreferencesKey("is_dynamic_color")
         private val THEME_PALETTE = stringPreferencesKey("theme_palette")
+        private val SURFACE_STYLE = stringPreferencesKey("surface_style")
 
         private val SELECTED_FINGERPRINT = stringPreferencesKey("selected_fingerprint")
         private val ACTIVE_CLIENT_IDS = stringPreferencesKey("active_client_ids")
@@ -432,6 +436,9 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
         val source = dataStore.data.first()
         val out = org.json.JSONObject()
         out.put("active", source[ACTIVE_PROFILE] ?: 0)
+        val look = readAppearance(source)
+        out.put("appearance", org.json.JSONObject()
+            .put("mode", look.mode.name).put("palette", look.palette.name).put("style", look.style.name))
         for (i in 0..CsqttConstants.Profiles.MAX_INDEX) {
             val row = org.json.JSONObject()
             for (key in portableStrings + portableFlags + portableInts) {
@@ -457,6 +464,9 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
         val active = source.getInt("active")
         require(active in 0..CsqttConstants.Profiles.MAX_INDEX)
         dataStore.edit { prefs ->
+            source.optJSONObject("appearance")?.let {
+                prefs.writeAppearance(Appearance.read(it.optString("mode"), it.optString("palette"), it.optString("style")))
+            }
             for (i in 0..CsqttConstants.Profiles.MAX_INDEX) {
                 val row = source.optJSONObject(i.toString()) ?: continue
                 fun <T> restore(key: Preferences.Key<T>, read: (String) -> T) {
@@ -1301,9 +1311,26 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
     suspend fun isBatteryOptimizationPromptHandled(): Boolean =
         dataStore.data.first()[BATTERY_OPTIMIZATION_PROMPT_HANDLED] ?: false
 
-    val themeMode: Flow<String> = dataStore.data.map { it[THEME_MODE] ?: "system" }
-    val isDynamicColor: Flow<Boolean> = dataStore.data.map { it[IS_DYNAMIC_COLOR] ?: false }
-    val themePalette: Flow<String> = dataStore.data.map { it[THEME_PALETTE] ?: "indigo" }
+    private fun readAppearance(p: androidx.datastore.preferences.core.Preferences) = Appearance.read(
+        p[THEME_MODE], p[THEME_PALETTE] ?: "monet".takeIf { p[IS_DYNAMIC_COLOR] == true }, p[SURFACE_STYLE])
+
+    val appearance = dataStore.data.map { readAppearance(it) }.distinctUntilChanged()
+
+    suspend fun saveAppearance(choice: Appearance) = updateAppearance { choice }
+
+    suspend fun updateAppearance(change: (Appearance) -> Appearance) {
+        dataStore.edit { p ->
+            // Merge with the latest committed value, even if Compose is still displaying a prior frame.
+            p.writeAppearance(change(readAppearance(p)))
+        }
+    }
+
+    private fun MutablePreferences.writeAppearance(choice: Appearance) {
+        this[THEME_MODE] = choice.mode.name.lowercase()
+        this[THEME_PALETTE] = choice.palette.name.lowercase()
+        this[SURFACE_STYLE] = choice.style.name.lowercase()
+        remove(IS_DYNAMIC_COLOR)
+    }
 
     val selectedFingerprint: Flow<String> = dataStore.data.map { prefs ->
         val profile = prefs[ACTIVE_PROFILE] ?: 0
@@ -1396,17 +1423,7 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
         }
     }
 
-    suspend fun saveDynamicColor(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[IS_DYNAMIC_COLOR] = enabled
-        }
-    }
 
-    suspend fun saveThemePalette(palette: String) {
-        dataStore.edit { prefs ->
-            prefs[THEME_PALETTE] = palette
-        }
-    }
 
     suspend fun saveFingerprint(fingerprint: String) {
         dataStore.edit { prefs ->
@@ -2520,9 +2537,10 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
 
         if (includeSettings) {
             val settings = JSONObject()
-            settings.put("theme_mode", prefs[THEME_MODE] ?: "system")
-            settings.put("is_dynamic_color", prefs[IS_DYNAMIC_COLOR] ?: false)
-            settings.put("theme_palette", prefs[THEME_PALETTE] ?: "pure_black")
+            val appearance = readAppearance(prefs)
+            settings.put("theme_mode", appearance.mode.name.lowercase())
+            settings.put("theme_palette", appearance.palette.name.lowercase())
+            settings.put("surface_style", appearance.style.name.lowercase())
             settings.put("auto_pause_on_wifi", prefs[AUTO_PAUSE_ON_WIFI] ?: false)
             settings.put("selected_fingerprint", prefs[getProfileKey(SELECTED_FINGERPRINT, p)] ?: "chrome")
             settings.put("selected_turn_subnet", prefs[getProfileKey(SELECTED_TURN_SUBNET, p)] ?: "")
@@ -2611,9 +2629,11 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
                 }
                 if (includeSettings && root.has("settings")) {
                     val s = root.getJSONObject("settings")
-                    if (s.has("theme_mode")) mutable[THEME_MODE] = s.getString("theme_mode")
-                    if (s.has("is_dynamic_color")) mutable[IS_DYNAMIC_COLOR] = s.getBoolean("is_dynamic_color")
-                    if (s.has("theme_palette")) mutable[THEME_PALETTE] = s.getString("theme_palette")
+                    val theme = Appearance.read(s.optString("theme_mode"), s.optString("theme_palette"), s.optString("surface_style"))
+                    if (s.has("theme_mode")) mutable[THEME_MODE] = theme.mode.name.lowercase()
+                    if (!s.has("theme_palette") && s.optBoolean("is_dynamic_color")) mutable[THEME_PALETTE] = "monet"
+                    if (s.has("theme_palette")) mutable[THEME_PALETTE] = theme.palette.name.lowercase()
+                    if (s.has("surface_style")) mutable[SURFACE_STYLE] = theme.style.name.lowercase()
                     if (s.has("auto_pause_on_wifi")) {
                         mutable[AUTO_PAUSE_ON_WIFI] = s.getBoolean("auto_pause_on_wifi")
                         if (mutable[AUTO_PAUSE_ON_WIFI] == true) mutable[SWITCH_ON_WIFI] = false

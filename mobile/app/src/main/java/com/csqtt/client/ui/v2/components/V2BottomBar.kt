@@ -11,7 +11,7 @@ import com.csqtt.client.R
 
 enum class V2Tab(val title: String, val iconRes: Int) {
     Connection("Главная", R.drawable.ic_v2_house),
-    Logs("Журнал", R.drawable.ic_v2_terminal),
+    Logs("Журнал", R.drawable.ic_v2_journal),
     Deploy("Сервер", R.drawable.ic_v2_cloud),
     Routing("Правила", R.drawable.ic_v2_routing),
 }

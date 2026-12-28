@@ -93,6 +93,18 @@ class ParticipantTests(unittest.TestCase):
 
 
 class PanelTests(unittest.TestCase):
+    def test_idle_panel_waits_for_tabs_and_reopen_without_timeout(self):
+        server = unittest.mock.Mock()
+        listener = object()
+        events = [([], [], []), ([listener], [], []), ([server], [], []), KeyboardInterrupt()]
+        with patch("panel.select.select", side_effect=events) as wait, patch("panel.open_again") as reopen:
+            with self.assertRaises(KeyboardInterrupt):
+                panel.serve(server, listener, "launch")
+            for call in wait.call_args_list:
+                self.assertEqual(call.args, ([server, listener], [], []))
+            reopen.assert_called_once_with(listener, "launch")
+            server.handle_request.assert_called_once_with()
+
     @patch("panel.profile", side_effect=AssertionError("real profile"))
     @patch("panel.control_path", return_value="/nonexistent/kilink-test")
     def test_panel_excludes_secrets_and_requires_token_origin_host(self, control, profile):

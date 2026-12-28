@@ -5,7 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.csqtt.client.CsqttApplication
 import com.csqtt.client.R
-import com.csqtt.client.ui.v2.design.CsqttV2Theme
+import com.csqtt.client.ui.v2.design.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -116,7 +116,7 @@ class FeedCatalogTest {
     @Test fun certificateConsentIsRequiredOnScreen() {
         val accepted = AtomicBoolean()
         compose.setContent {
-            CsqttV2Theme(themePalette = "focsq") { CertificateDialog(review(),{}, { accepted.set(true) }) }
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) { CertificateDialog(review(),{}, { accepted.set(true) }) }
         }
         compose.onNodeWithText("192.0.2.1:2096").assertExists()
         compose.onNodeWithText("fixture-private",substring = true).assertDoesNotExist()
@@ -130,7 +130,7 @@ class FeedCatalogTest {
         val catalog = enabledCatalog()
         val closed = AtomicBoolean()
         compose.setContent {
-            CsqttV2Theme(themePalette = "focsq") { ImportDialog(catalog) { closed.set(true) } }
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) { ImportDialog(catalog) { closed.set(true) } }
         }
         compose.onAllNodes(hasSetTextAction()).onLast().performTextInput(sub)
         fun checkPrompt(button: Int) {
@@ -161,7 +161,7 @@ class FeedCatalogTest {
             parseContent(demo)
         },{ key })
         compose.setContent {
-            CsqttV2Theme(themePalette = "focsq") { ImportDialog(catalog) { closed.set(true) } }
+            CsqttV2Theme(Appearance(mode = Brightness.DARK)) { ImportDialog(catalog) { closed.set(true) } }
         }
         compose.onAllNodes(hasSetTextAction()).onLast().performTextInput(sub)
         option(R.string.dx_add).performScrollTo().performClick()

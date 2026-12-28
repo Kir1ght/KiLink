@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.graphics.shapes.toPath
-import com.csqtt.client.ui.v2.design.V2Palette
 import com.csqtt.client.ui.v2.design.V2Sizes
 import com.csqtt.client.ui.v2.design.V2Theme
 import kotlin.math.PI
@@ -59,11 +58,9 @@ fun V2FlowerButton(
 ) {
     val colors = V2Theme.colors
     // Цвет цветка всегда обычный (как в неактивном состоянии)
-    val petalColor = colors.flower
+    val petalColor = colors.accent
     // Glyph stays readable on both light and dark petals.
-    val iconColor = remember(petalColor) {
-        if (petalColor.luminance() > 0.5f) Color(0xFF141414) else V2Palette.OnInkDark
-    }
+    val iconColor = colors.onAccent
 
     val density = LocalDensity.current
 

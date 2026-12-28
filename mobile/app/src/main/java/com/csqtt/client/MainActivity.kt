@@ -1,5 +1,8 @@
 package com.csqtt.client
 
+import com.csqtt.client.ui.v2.design.Emphasis
+import com.csqtt.client.ui.v2.design.V2Theme
+import com.csqtt.client.ui.v2.design.V2Shapes
 import com.csqtt.client.direct.Direct
 import com.csqtt.client.direct.Startup
 import com.csqtt.client.direct.StartupEvent
@@ -32,19 +35,18 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -154,7 +156,8 @@ class MainActivity : ComponentActivity() {
                     onVkAuthRequested = { showVkAuthDialog = true },
                 )
             } else {
-            val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = CsqttConstants.Theme.MODE_SYSTEM)
+            val appearance by settingsStore.appearance.collectAsStateWithLifecycle(
+                initialValue = com.csqtt.client.ui.v2.design.Appearance())
             val activeFingerprint by settingsStore.selectedFingerprint.collectAsStateWithLifecycle(initialValue = CsqttConstants.Tunnel.DEFAULT_FINGERPRINT)
             val scope = rememberCoroutineScope()
 
@@ -162,14 +165,14 @@ class MainActivity : ComponentActivity() {
             val fixedDensity = remember(baseDensity.density) { Density(baseDensity.density, 1f) }
 
             CompositionLocalProvider(LocalDensity provides fixedDensity) {
-            CSQTTTheme(themeMode = themeMode) {
+            com.csqtt.client.ui.v2.design.CsqttV2Theme(appearance) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     MainScreen(
                         settingsStore = settingsStore,
-                        themeMode = themeMode,
+                        themeMode = appearance.mode.name.lowercase(),
                         onThemeChange = { mode ->
                             scope.launch {
                                 settingsStore.saveThemeMode(mode)
@@ -187,29 +190,36 @@ class MainActivity : ComponentActivity() {
             }
                 }
             }
-            if (showVkAuthDialog) {
-                VkAuthDialog(
-                    onToken = { payload ->
-                        showVkAuthDialog = false
-                        authScope.launch {
-                            appSettingsStore.saveVkAccessToken(payload.token, payload.userId)
-                            authContext.showRaisedToast("Вечный VK access token сохранен", Toast.LENGTH_SHORT)
-                        }
-                    },
-                    onDismiss = { showVkAuthDialog = false },
+            if (showVkAuthDialog || pendingDeepLink != null) {
+                val appearance by appSettingsStore.appearance.collectAsStateWithLifecycle(
+                    com.csqtt.client.ui.v2.design.Appearance()
                 )
-            }
-            val pendingLink = pendingDeepLink
-            if (pendingLink != null) {
-                com.csqtt.client.ui.v2.dialogs.V2BrowserImportDialog(
-                    rawLink = pendingLink,
-                    settingsStore = remember { appSettingsStore },
-                    onDismiss = { pendingDeepLink = null },
-                    onImported = { _, name ->
-                        pendingDeepLink = null
-                        showRaisedToast("Профиль «$name» успешно импортирован", Toast.LENGTH_SHORT)
-                    },
-                )
+                com.csqtt.client.ui.v2.design.CsqttV2Theme(appearance) {
+                    if (showVkAuthDialog) {
+                        VkAuthDialog(
+                            onToken = { payload ->
+                                showVkAuthDialog = false
+                                authScope.launch {
+                                    appSettingsStore.saveVkAccessToken(payload.token, payload.userId)
+                                    authContext.showRaisedToast("Вечный VK access token сохранен", Toast.LENGTH_SHORT)
+                                }
+                            },
+                            onDismiss = { showVkAuthDialog = false },
+                        )
+                    }
+                    val pendingLink = pendingDeepLink
+                    if (pendingLink != null) {
+                        com.csqtt.client.ui.v2.dialogs.V2BrowserImportDialog(
+                            rawLink = pendingLink,
+                            settingsStore = remember { appSettingsStore },
+                            onDismiss = { pendingDeepLink = null },
+                            onImported = { _, name ->
+                                pendingDeepLink = null
+                                showRaisedToast("Профиль «$name» успешно импортирован", Toast.LENGTH_SHORT)
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -305,7 +315,7 @@ private val navItems = listOf(
     NavItem(0, R.string.nav_connection, Icons.Filled.PowerSettingsNew, Icons.Filled.PowerSettingsNew),
     NavItem(1, R.string.nav_tunnel, Icons.Filled.VpnKey, Icons.Outlined.VpnKey),
     NavItem(2, R.string.nav_deploy, Icons.Filled.Cloud, Icons.Outlined.Cloud),
-    NavItem(3, R.string.nav_logs, Icons.Filled.Terminal, Icons.Outlined.Terminal),
+    NavItem(3, R.string.nav_logs, Icons.AutoMirrored.Filled.List, Icons.AutoMirrored.Outlined.List),
     NavItem(4, R.string.nav_exceptions, Icons.Filled.FilterList, Icons.Outlined.FilterList),
 )
 
@@ -566,17 +576,17 @@ private fun ProxyNavigationBar(
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.22f
     val selectedColor = colors.onPrimary
-    val unselectedColor = colors.onSurfaceVariant.copy(alpha = 0.55f)
-    val indicatorShape = RoundedCornerShape(22.dp)
+    val unselectedColor = colors.onSurfaceVariant
+    val indicatorShape = V2Shapes.Card
     val shellColor = if (isDark) {
         lerp(colors.background, colors.surface, 0.86f)
     } else {
-        lerp(colors.surface, colors.surfaceVariant, 0.48f).copy(alpha = 0.95f)
+        lerp(colors.surface, colors.surfaceVariant, 0.48f).copy(alpha = Emphasis.Strong)
     }
     val shellBorder = if (isDark) {
-        colors.outlineVariant.copy(alpha = 0.42f)
+        colors.outlineVariant.copy(alpha = Emphasis.Disabled)
     } else {
-        colors.outline.copy(alpha = 0.16f)
+        colors.outline.copy(alpha = Emphasis.Tint)
     }
     val indicatorColor = colors.primary
     val selectedVisualIndex = remember(selectedTab, navItems) {
@@ -619,7 +629,7 @@ private fun ProxyNavigationBar(
         Surface(
             shape = CsqttShapes.Card,
             color = shellColor,
-            border = BorderStroke(1.dp, shellBorder),
+            border = BorderStroke(Emphasis.Hairline, shellBorder),
             tonalElevation = if (isDark) 0.dp else 1.dp,
             shadowElevation = if (isDark) 4.dp else 6.dp,
             modifier = Modifier.fillMaxWidth()
@@ -672,7 +682,7 @@ private fun ProxyNavigationBar(
                                 )
                                 if (item.id == 3 && unreadErrors > 0) {
                                     Badge(
-                                        containerColor = if (tunnelRunning) colors.primary else CSQTTColors.warning,
+                                        containerColor = if (tunnelRunning) colors.primary else V2Theme.colors.warning,
                                         contentColor = colors.onPrimary,
                                         modifier = Modifier.offset(x = 12.dp, y = (-8).dp)
                                     ) {

@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.v2.components
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -104,10 +105,10 @@ fun V2PowerSlider(
     val dotRadiusPx = with(density) { 2.dp.toPx() }
 
     val trackColor = colors.field
-    val activeTrackColor = colors.contrast
-    val dotInactiveColor = colors.textMuted
-    val dotActiveColor = colors.onContrast
-    val thumbColor = colors.contrast
+    val activeTrackColor = colors.accent
+    val dotInactiveColor = colors.textSecondary
+    val dotActiveColor = colors.onAccent
+    val thumbColor = colors.accent
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -217,7 +218,7 @@ fun V2PowerSlider(
 
             // 1. Draw base inactive track
             drawLine(
-                color = if (enabled) trackColor else trackColor.copy(alpha = 0.5f),
+                color = if (enabled) trackColor else trackColor.copy(alpha = Emphasis.Disabled),
                 start = Offset(left, centerY),
                 end = Offset(right, centerY),
                 strokeWidth = trackHeightPx,
@@ -230,7 +231,7 @@ fun V2PowerSlider(
             // 2. Draw filled active track (colored)
             if (thumbX > left) {
                 drawLine(
-                    color = if (enabled) activeTrackColor else activeTrackColor.copy(alpha = 0.5f),
+                    color = if (enabled) activeTrackColor else activeTrackColor.copy(alpha = Emphasis.Disabled),
                     start = Offset(left, centerY),
                     end = Offset(thumbX, centerY),
                     strokeWidth = trackHeightPx,
@@ -254,7 +255,7 @@ fun V2PowerSlider(
             // 4. Draw thumb handle with animated scale
             val currentThumbRadiusPx = with(density) { thumbRadiusDp.toPx() }
             drawCircle(
-                color = if (enabled) thumbColor else thumbColor.copy(alpha = 0.5f),
+                color = if (enabled) thumbColor else thumbColor.copy(alpha = Emphasis.Disabled),
                 radius = currentThumbRadiusPx,
                 center = Offset(thumbX, centerY),
             )

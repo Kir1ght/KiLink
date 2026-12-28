@@ -2,6 +2,7 @@
 
 package com.csqtt.client.ui.v2.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -72,17 +72,17 @@ fun V2VersionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = V2Shapes.Sheet,
         containerColor = colors.bottomSurface,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = V2Theme.colors.scrim,
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(top = 10.dp, bottom = 4.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(V2Shapes.Pill)
-                    .background(colors.textMuted.copy(alpha = 0.4f)),
+                    .background(colors.textSecondary.copy(alpha = Emphasis.Disabled)),
             )
         },
     ) {
@@ -118,7 +118,7 @@ fun V2VersionSheet(
 
                     Surface(
                         shape = V2Shapes.Pill,
-                        color = colors.contrast,
+                        color = colors.accent,
                     ) {
                         Text(
                             text = "v$cleanVersion",
@@ -128,7 +128,7 @@ fun V2VersionSheet(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                             ),
-                            color = colors.onContrast,
+                            color = colors.onAccent,
                         )
                     }
                 }
@@ -146,12 +146,12 @@ fun V2VersionSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp, vertical = 2.dp),
-                color = colors.textMuted.copy(alpha = 0.5f),
+                color = colors.textSecondary,
             )
 
             // "Что нового" card container
             V2Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = V2Shapes.Card,
                 color = colors.field,
                 contentPadding = PaddingValues(18.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -176,7 +176,7 @@ fun V2VersionSheet(
 
                         Surface(
                             shape = V2Shapes.Pill,
-                            color = colors.contrast,
+                            color = colors.accent,
                         ) {
                             Text(
                                 text = "v$cleanVersion",
@@ -186,7 +186,7 @@ fun V2VersionSheet(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                 ),
-                                color = colors.onContrast,
+                                color = colors.onAccent,
                             )
                         }
                     }
@@ -225,7 +225,7 @@ fun V2VersionSheet(
                         if (index < changeItems.lastIndex) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(vertical = 2.dp),
-                                color = colors.outline.copy(alpha = 0.35f),
+                                color = colors.borderSubtle.copy(alpha = Emphasis.Disabled),
                                 thickness = 0.8.dp,
                             )
                         }
@@ -245,7 +245,7 @@ fun WavyDivider(
     waveLength: Dp = 26.dp,
     waveHeight: Dp = 7.dp,
     strokeWidth: Dp = 2.dp,
-    color: Color = V2Theme.colors.textMuted.copy(alpha = 0.5f),
+    color: Color = V2Theme.colors.textSecondary,
 ) {
     Canvas(
         modifier = modifier

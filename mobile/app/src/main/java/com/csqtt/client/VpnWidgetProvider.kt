@@ -7,7 +7,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.graphics.toArgb
+import com.csqtt.client.ui.v2.design.Appearance
+import com.csqtt.client.ui.v2.design.themeColors
+
+internal fun Context.widgetColors() = themeColors(
+    (applicationContext as? CsqttApplication)?.widgetAppearance ?: Appearance(),
+    resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+)
 
 class VpnWidgetProvider : AppWidgetProvider() {
 
@@ -42,15 +50,20 @@ class VpnWidgetProvider : AppWidgetProvider() {
         running: Boolean
     ) {
         val views = RemoteViews(context.packageName, R.layout.vpn_widget)
+        val colors = context.widgetColors()
+        views.setInt(R.id.widget_container, "setBackgroundColor", colors.surface.toArgb())
+        views.setTextColor(R.id.widget_title, colors.textPrimary.toArgb())
+        views.setInt(R.id.widget_toggle_btn, "setColorFilter",
+            (if (running) colors.onAccent else colors.accent).toArgb())
+        views.setInt(R.id.widget_toggle_btn, "setBackgroundColor",
+            (if (running) colors.accent else colors.surfaceElevated).toArgb())
 
         if (running) {
             views.setTextViewText(R.id.widget_status, "Подключено")
-            views.setTextColor(R.id.widget_status, ContextCompat.getColor(context, R.color.widget_status_connected))
-            views.setInt(R.id.widget_toggle_btn, "setBackgroundResource", R.drawable.bg_widget_button_active)
+            views.setTextColor(R.id.widget_status, colors.accent.toArgb())
         } else {
             views.setTextViewText(R.id.widget_status, "Отключено")
-            views.setTextColor(R.id.widget_status, ContextCompat.getColor(context, R.color.widget_text_secondary))
-            views.setInt(R.id.widget_toggle_btn, "setBackgroundResource", R.drawable.bg_widget_button_inactive)
+            views.setTextColor(R.id.widget_status, colors.textSecondary.toArgb())
         }
 
         val openIntent = Intent(context, MainActivity::class.java).apply {

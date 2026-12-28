@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.GridView
 import com.csqtt.client.R
@@ -94,7 +95,6 @@ import com.csqtt.client.ui.v2.components.V2SquareIconButton
 import com.csqtt.client.ui.v2.components.V2SwitchSetting
 import com.csqtt.client.ui.v2.components.V2TopBar
 import com.csqtt.client.ui.legacy.utils.parseCsqttLink
-import com.csqtt.client.ui.v2.design.V2AccentFamily
 import com.csqtt.client.ui.v2.design.V2BodyFamily
 import com.csqtt.client.ui.v2.design.V2Shapes
 import com.csqtt.client.ui.v2.design.V2Sizes
@@ -152,7 +152,6 @@ fun V2SettingsScreen(
         initialValue = SettingsStore.cachedSrtpMode ?: CsqttConstants.SrtpMode.DEFAULT,
     )
     val loggingEnabled by settingsStore.loggingEnabled.collectAsStateWithLifecycle(initialValue = true)
-    val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = CsqttConstants.Theme.MODE_SYSTEM)
     val autoPauseOnWifi by settingsStore.autoPauseOnWifi.collectAsStateWithLifecycle(initialValue = false)
     val autoPauseWifiSsids by settingsStore.autoPauseWifiSsids.collectAsStateWithLifecycle(
         initialValue = emptySet(),
@@ -407,6 +406,11 @@ fun V2SettingsScreen(
                 com.csqtt.client.direct.HomePanel()
                 com.csqtt.client.direct.Details("Виджет «KiLink · режимы» можно добавить через меню виджетов рабочего стола.")
             }
+            val look = V2Theme.appearance
+            SettingsGroup("Внешний вид", "${look.mode.title} · ${look.palette.title} · ${look.style.title}",
+                Icons.Rounded.Palette, group == "appearance", { expand("appearance") }) {
+                AppearancePanel(look) { change -> scope.launch { settingsStore.updateAppearance(change) } }
+            }
             SettingsGroup("Плитки в шторке", "Через ВК, Прямой и Авто", Icons.Rounded.GridView,
                 group == "tiles", { expand("tiles") }) {
                 com.csqtt.client.direct.TileSettings()
@@ -553,7 +557,7 @@ fun V2SettingsScreen(
                                 iconSize = 16.dp,
                                 shape = V2Shapes.Pill,
                                 backgroundColor = Color.Transparent,
-                                contentColor = colors.textMuted,
+                                contentColor = colors.textSecondary,
                             )
                             V2DropdownPill(
                                 value = hashModeLabel(effectiveHashMode),
@@ -644,7 +648,7 @@ fun V2SettingsScreen(
                                 iconSize = 16.dp,
                                 shape = V2Shapes.Pill,
                                 backgroundColor = Color.Transparent,
-                                contentColor = colors.textMuted,
+                                contentColor = colors.textSecondary,
                             )
                             V2DropdownPill(
                                 value = hashModeLabel(effectiveHashMode),
@@ -1052,7 +1056,7 @@ private fun V2SettingsSection(title: String) {
             fontSize = 12.sp,
             letterSpacing = 1.sp,
         ),
-        color = V2Theme.colors.textMuted,
+        color = V2Theme.colors.textSecondary,
         modifier = Modifier.padding(start = 4.dp, top = V2Spacing.Xs),
     )
 }

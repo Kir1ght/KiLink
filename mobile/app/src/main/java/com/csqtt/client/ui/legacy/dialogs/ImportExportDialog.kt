@@ -1,5 +1,6 @@
 package com.csqtt.client.ui.legacy.dialogs
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -25,7 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -120,7 +120,7 @@ fun ImportExportDialog(
         Surface(
             shape = CsqttShapes.Dialog,
             color = appSectionCardColor(),
-            border = BorderStroke(1.dp, appSectionCardBorderColor()),
+            border = BorderStroke(Emphasis.Hairline, appSectionCardBorderColor()),
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(0.92f)
         ) {
@@ -271,7 +271,7 @@ fun ImportExportDialog(
                                 .fillMaxWidth()
                                 .height(CsqttSizes.ControlHeight),
                             shape = CsqttShapes.Pill,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled))
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Download,
@@ -307,7 +307,7 @@ fun ImportExportDialog(
                                 .weight(1f)
                                 .height(CsqttSizes.ControlHeight),
                             shape = CsqttShapes.Pill,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled))
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ContentPaste,
@@ -330,7 +330,7 @@ fun ImportExportDialog(
                                 .weight(1f)
                                 .height(CsqttSizes.ControlHeight),
                             shape = CsqttShapes.Pill,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            border = BorderStroke(Emphasis.Hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = Emphasis.Disabled))
                         ) {
                             Icon(
                                 imageVector = Icons.Default.FileOpen,

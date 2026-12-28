@@ -5,6 +5,7 @@
 
 package com.csqtt.client.ui.v2.screens.deploy
 
+import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -99,17 +98,17 @@ internal fun V2DeployOptionsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = V2Shapes.Sheet,
         containerColor = colors.bottomSurface,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.55f),
+        scrimColor = V2Theme.colors.scrim,
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(top = 10.dp, bottom = 4.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(V2Shapes.Pill)
-                    .background(colors.textMuted.copy(alpha = 0.4f)),
+                    .background(colors.textSecondary.copy(alpha = Emphasis.Disabled)),
             )
         },
     ) {
@@ -161,7 +160,7 @@ internal fun V2DeployOptionsSheet(
                                 fontFamily = V2BodyFamily,
                                 fontSize = 12.sp,
                             ),
-                            color = colors.textMuted,
+                            color = colors.textSecondary,
                         )
                     }
                 }
@@ -264,7 +263,7 @@ internal fun V2DeployOptionsSheet(
                         fontFamily = V2BodyFamily,
                         fontSize = 12.sp,
                     ),
-                    color = if (authReady) colors.textMuted else colors.error,
+                    color = if (authReady) colors.textSecondary else colors.error,
                 )
             }
 

@@ -7,7 +7,7 @@
         <provider android:authorities="com.kilink.next.sharestate" />
     </queries>
     <application android:allowBackup="false" android:label="KiLink Share"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".LeakActivity" android:exported="true" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
