@@ -442,7 +442,7 @@ pub fn evaluate_route(
     if domain_routing_enabled
         && !domain_is_whitelist
         && let Some(d) = domain
-        && is_direct_domain(d, exclude_ru_zones, template_domains, direct_domains)
+        && is_domain_in_list(d, direct_domains)
     {
         return RouteVerdict::Direct;
     }
@@ -461,6 +461,13 @@ pub fn evaluate_route(
 
     if ip_routing_enabled && ip_is_whitelist && ip_rules.iter().any(|r| r.matches(dst_ip)) {
         return RouteVerdict::Tunnel;
+    }
+
+    if domain_routing_enabled && !domain_is_whitelist
+        && let Some(d) = domain
+        && is_direct_domain(d, exclude_ru_zones, template_domains, &[])
+    {
+        return RouteVerdict::Direct;
     }
 
     let has_whitelist = (domain_routing_enabled && domain_is_whitelist)
@@ -1551,6 +1558,16 @@ pub(crate) mod tests {
             ),
             RouteVerdict::Direct
         );
+    }
+
+    #[test]
+    fn manual_vpn_ip_before_ru_template() {
+        let ip = "192.0.2.9".parse().unwrap();
+        let rules = parse_ip_rules("192.0.2.9");
+        for name in ["vk.com", "shop.ru"] {
+            assert_eq!(evaluate_route(&ip, Some(name), true, false, true, true, &[],
+                true, true, &rules), RouteVerdict::Tunnel);
+        }
     }
 
     #[test]

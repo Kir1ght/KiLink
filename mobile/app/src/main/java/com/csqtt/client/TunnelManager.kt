@@ -1230,7 +1230,8 @@ object TunnelManager {
         }
         cmd.add("-captcha-mode")
         cmd.add(params.captchaMode)
-        val profile = com.csqtt.client.direct.TrafficProfile.read(context).takeIf { it.enabled }
+        val traffic = com.csqtt.client.direct.TrafficProfile.read(context)
+        val profile = traffic.takeIf { it.enabled }
         val isDomainRoutingActive = profile == null && (params.domainRoutingEnabled ||
             (!params.domainIsWhitelist && (params.excludeRuZones || params.templateDomains)) || params.directDomains.isNotBlank())
         if (isDomainRoutingActive) {
@@ -1265,7 +1266,7 @@ object TunnelManager {
         }
 
         val pb = ProcessBuilder(cmd)
-        if (profile != null) pb.environment()["KILINK_TRAFFIC"] = profile.json()
+        if (profile != null || traffic.classicOverrides) pb.environment()["KILINK_TRAFFIC"] = traffic.json()
         pb.directory(context.filesDir)
         pb.redirectErrorStream(true)
         pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
@@ -2164,7 +2165,8 @@ object TunnelManager {
             writeProcessCommand(identity,"UPDATE_DOMAINS|local_profile","domain_routing_err")
             return
         }
-        val command = "UPDATE_DOMAINS|enabled=${if (enabled) 1 else 0};ru=${if (excludeRuZones) 1 else 0};template=${if (templateDomains) 1 else 0};whitelist=${if (isWhitelist) 1 else 0};domains=$directDomains;ip_enabled=${if (ipRoutingEnabled) 1 else 0};ip_whitelist=${if (ipIsWhitelist) 1 else 0};ips=$directIps"
+        val source = if (sourceRule == null) "local=1;" else ""
+        val command = "UPDATE_DOMAINS|${source}enabled=${if (enabled) 1 else 0};ru=${if (excludeRuZones) 1 else 0};template=${if (templateDomains) 1 else 0};whitelist=${if (isWhitelist) 1 else 0};domains=$directDomains;ip_enabled=${if (ipRoutingEnabled) 1 else 0};ip_whitelist=${if (ipIsWhitelist) 1 else 0};ips=$directIps"
         writeProcessCommand(identity, command, "domain_routing_err")
     }
 

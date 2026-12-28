@@ -117,13 +117,20 @@ def vk_policy(rules):
 
 def xray_rules(rules):
     result = []
-    for key in GROUPS:
-        if key == "proxy" and rules.get("proxy_dns"):
-            result.append({"type": "field", "inboundTag": ["desktop"], "outboundTag": key, "port": "53"})
+    # Xray uses first match. Resolve all user actions before any built-in category.
+    if rules.get("proxy_dns"):
+        result.append({"type": "field", "inboundTag": ["desktop"], "outboundTag": "proxy", "port": "53"})
+    split = "geosite:category-ads-all" in rules["block"]
+    stages = (("block", False), ("proxy", False), ("direct", False))
+    if split:
+        stages += (("block", True), ("direct", True))
+    for key, preset in stages:
         domains = []
-        networks = LAN + ["fc00::/7", "fe80::/10"] if key == "direct" and rules["lan"] else []
+        networks = LAN + ["fc00::/7", "fe80::/10"] if preset == split and key == "direct" and rules["lan"] else []
         for entry in rules[key]:
             kind, value = entry.split(":", 1)
+            if split and (kind in ("geosite", "geoip")) != preset:
+                continue
             if kind == "geosite":
                 domains.extend((ASSETS / (value + ".txt")).read_text(encoding="utf-8").splitlines())
             elif entry == "geoip:ru":

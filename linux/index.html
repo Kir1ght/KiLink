@@ -168,7 +168,7 @@
               <p>По регистрации сетей в РФ. Это не всегда фактическое расположение сервера.</p>
               <label class="row">Локальная сеть напрямую<input id="ruLan" type="checkbox" role="switch"></label>
               <h3>Исключения</h3>
-              <p>Домен с поддоменами, IP или CIDR по одному в строке. «Через VPN» имеет приоритет над прямыми маршрутами.</p>
+              <p>По одному домену, IP или CIDR в строке. Сначала «Всегда через VPN», затем «Ещё напрямую», потом готовые списки рекламы и RU.</p>
               <label>Всегда через VPN<textarea id="ruProxy" placeholder="bank.example.ru" rows="2"></textarea></label>
               <label>Ещё напрямую<textarea id="ruDirect" placeholder="example.com" rows="2"></textarea></label>
             </div>
@@ -188,7 +188,7 @@
               <option value="proxy">Через VPN · кроме исключений</option>
               <option value="direct">Напрямую · VPN только для выбранных адресов</option>
             </select>
-            <p>Одна запись в строке: домен с поддоменами, IP или сеть CIDR. Приоритет сверху вниз.</p>
+            <p>По одному домену, IP или CIDR в строке. Ручные правила проверяются сверху вниз, затем готовые списки рекламы, RU и локальных сетей.</p>
             <label>Блокировать<textarea id="block" placeholder="ads.example.org" rows="2"></textarea></label>
             <label>Через VPN<textarea id="proxy" placeholder="private.example.ru" rows="2"></textarea></label>
             <label>Напрямую<textarea id="direct" placeholder="example.org&#10;192.0.2.0/24" rows="2"></textarea></label>
@@ -272,7 +272,7 @@
     </div>
   </section>
   <div class="bottom"><p id="hint"></p><span id="dirty" hidden>Есть изменения</span></div>
-  <footer><span>KiLink 2.5.3-1 · Linux</span><span>127.0.0.1:24980 · Закрытие вкладки не прерывает VPN</span></footer>
+  <footer><span>KiLink 2.5.4-1 · Linux</span><span>127.0.0.1:24980 · Закрытие вкладки не прерывает VPN</span></footer>
 </main>
 
 <dialog id="importBox" aria-labelledby="importTitle">

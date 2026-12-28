@@ -206,24 +206,8 @@ class TunVpnService : VpnService() {
         vpnMutex.withLock {
         try {
             val serverRule = TunnelManager.activeServerRoutingRule.value
-            val isWhitelist: Boolean
-            val userSelected: Set<String>
-            if (serverRule != null) {
-                isWhitelist = serverRule.isWhite
-                userSelected = serverRule.packages.filter { it.isNotEmpty() }.toSet()
-            } else if (com.csqtt.client.direct.TrafficProfile.read(this).ruActive) {
-                isWhitelist = false
-                userSelected = emptySet()
-            } else {
-                val settingsStore = SettingsStore(applicationContext)
-                isWhitelist = settingsStore.isWhitelist.first()
-                val savedApps = if (isWhitelist) {
-                    settingsStore.whitelistApps.first()
-                } else {
-                    settingsStore.excludedApps.first()
-                }
-                userSelected = savedApps.split(",").filter { it.isNotEmpty() }.toSet()
-            }
+            val traffic = com.csqtt.client.direct.TrafficProfile.read(this)
+            val (isWhitelist, userSelected) = com.csqtt.client.direct.AppSelection.vkPackages(this, traffic, serverRule)
             val transportPackages = com.csqtt.client.direct.AppSelection.vkTransport(applicationContext)
 
             if (stopRequested || serviceDestroyed) return
@@ -263,7 +247,7 @@ class TunVpnService : VpnService() {
                 .addRoute("0.0.0.0", 0)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                (serverRule != null || !com.csqtt.client.direct.TrafficProfile.read(this).enabled)) {
+                (serverRule != null || (!traffic.enabled && !traffic.classicOverrides))) {
                 try {
                     val ipWhite: Boolean
                     val ipListStr: String

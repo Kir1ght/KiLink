@@ -690,7 +690,7 @@ impl DirectRelay {
                 // DNS may have changed since SYN. Only a name in this stream
                 // can tighten the decision; TCP cannot switch paths mid-flow.
                 let named = config.traffic.as_ref().and_then(|rules| {
-                    crate::sni::request_host(slice).map(|name| rules.route(&dst_ip, Some(name)))
+                    crate::sni::request_host(slice).and_then(|name| rules.decision(&dst_ip, Some(name)))
                 });
                 let Ok(mut flows) = self.active_tcp.write() else { return true; };
                 let direct = flows.get(&key).is_some_and(|flow| flow.socket.is_some());
@@ -712,19 +712,19 @@ impl DirectRelay {
             }
         }
 
-        let decision = config.traffic.as_ref().map(|rules| {
+        let decision = config.traffic.as_ref().and_then(|rules| {
             if dst_addr.port() == 53 {
                 if let Some((host, false, _, _)) = crate::sni::parse_ip_packet_dns(slice)
-                    && rules.route(&dst_ip, Some(&host)) == Path::Block { return Path::Block; }
+                    && rules.route(&dst_ip, Some(&host)) == Path::Block { return Some(Path::Block); }
                 // A resolver inside a bypass range must still use the tunnel.
-                if rules.proxy_dns { return Path::Proxy; }
-                return rules.route(&dst_ip, None);
+                if rules.proxy_dns { return Some(Path::Proxy); }
+                return rules.decision(&dst_ip, None);
             }
             if protocol == 6 && let Some(host) = crate::sni::request_host(slice) {
-                return rules.route(&dst_ip, Some(host));
+                return rules.decision(&dst_ip, Some(host));
             }
             let host = self.dns_domain_map.get(&dst_ip);
-            rules.route(&dst_ip, host.as_deref())
+            rules.decision(&dst_ip, host.as_deref())
         });
         if decision == Some(Path::Block) { return true; }
 

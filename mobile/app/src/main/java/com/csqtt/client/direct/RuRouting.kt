@@ -17,60 +17,17 @@ internal data class RuRouting(
     val proxy: String = "",
     val direct: String = "",
 ) {
-    private fun entries(text: String, title: String): List<String> =
-        text.lineSequence().mapIndexedNotNull { i, raw ->
-            val line = raw.trim()
-            if (line.isEmpty()) null else try {
-                entry(line)
-            } catch (_: IllegalArgumentException) {
-                throw IllegalArgumentException("$title, строка ${i+1}: нужен домен, IP или сеть CIDR.")
-            }
-        }.distinct().toList()
+    val manual get() = ManualRoutes(proxy = proxy, direct = direct)
 
     fun checked(active: Boolean = true): RuRouting {
-        require(proxy.length + direct.length <= 16384) { "Сократите списки до 16 384 символов." }
-        if (!active) return this
-        val all = entries(proxy,"Через VPN") + entries(direct,"Напрямую")
-        require(all.size <= 512 && all.sumOf { it.length } <= 32768) {
-            "Сократите списки до 512 записей и 32 КиБ."
-        }
+        manual.checked(active)
         return this
     }
 
     fun portable(): JSONObject = JSONObject().put("format","kilink-ru-1").put("ip",ip)
         .put("lan",lan).put("proxy",proxy).put("direct",direct)
 
-    fun vk(): String {
-        fun ipv4(list: List<String>) = list.filterNot { it.startsWith("ip:") && ':' in it.substring(3) }
-        val bypass = ipv4(entries(direct,"Напрямую")) + "geosite:category-ru"
-        return obj("global" to true, "lan" to lan, "proxy_dns" to true, "block" to JSONArray(),
-            "proxy" to JSONArray(ipv4(entries(proxy,"Через VPN"))),
-            "direct" to JSONArray(if (ip) bypass + "geoip:ru" else bypass)).toString()
-    }
-
-    fun xray(context: Context): JSONArray {
-        val rules = JSONArray()
-        fun add(tag: String, field: String, values: List<String>) {
-            if (values.isNotEmpty()) rules.put(obj("type" to "field", "inboundTag" to JSONArray().put("apps"),
-                "outboundTag" to tag, field to JSONArray(values)))
-        }
-        fun group(tag: String, lines: List<String>, preset: Boolean) {
-            val domains = lines.filter { it.startsWith("domain:") }.toMutableList()
-            val networks = lines.filter { it.startsWith("ip:") }.map { it.substring(3) }.toMutableList()
-            if (preset) {
-                domains += RuAssets.domains(context)
-                if (ip) networks += RuAssets.networks(context)
-                if (lan) networks += listOf("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","fc00::/7","fe80::/10")
-            }
-            add(tag,"domain",domains)
-            add(tag,"ip",networks)
-        }
-        rules.put(obj("type" to "field","inboundTag" to JSONArray().put("apps"),
-            "outboundTag" to "proxy","port" to "53"))
-        group("proxy",entries(proxy,"Через VPN"),false)
-        group("direct",entries(direct,"Напрямую"),true)
-        return rules
-    }
+    fun vk() = manual.vk(preset = this)
 
     companion object {
         fun importDocument(text: String): RuRouting = JsonReader(StringReader(text)).use { reader ->
@@ -98,6 +55,79 @@ internal data class RuRouting(
             return RuRouting(source.get("ip") as Boolean,source.get("lan") as Boolean,
                 source.get("proxy") as String,source.get("direct") as String).checked(active)
         }
+
+    }
+}
+
+internal data class ManualRoutes(val block: String = "", val proxy: String = "", val direct: String = "") {
+    val empty get() = block.isBlank() && proxy.isBlank() && direct.isBlank()
+
+    // Empty lists are valid saved choices. The Xray obj() helper omits empty strings.
+    fun stored(): JSONObject = JSONObject().put("block",block).put("proxy",proxy).put("direct",direct)
+
+    private fun entries(text: String, title: String): List<String> =
+        text.lineSequence().mapIndexedNotNull { i, raw ->
+            val line = raw.trim()
+            if (line.isEmpty()) null else try {
+                entry(line)
+            } catch (_: IllegalArgumentException) {
+                throw IllegalArgumentException("$title, строка ${i+1}: нужен домен, IP или сеть CIDR.")
+            }
+        }.distinct().toList()
+
+    fun checked(active: Boolean, domainsOnly: Boolean = false) {
+        require(block.length + proxy.length + direct.length <= 16384) { "Сократите списки до 16 384 символов." }
+        if (!active) return
+        val all = entries(block,"Блокировать") + entries(proxy,"Через VPN") + entries(direct,"Напрямую")
+        require(all.size <= 512 && all.sumOf { it.length } <= 32768) {
+            "Сократите списки до 512 записей и 32 КиБ."
+        }
+        require(!domainsOnly || all.all { it.startsWith("domain:") }) { "В этом списке допустимы только домены." }
+    }
+
+    fun vk(preset: RuRouting? = null, overlay: Boolean = false): String {
+        fun ipv4(list: List<String>) = list.filterNot { it.startsWith("ip:") && ':' in it.substring(3) }
+        val bypass = ipv4(entries(direct,"Напрямую")).toMutableList()
+        if (preset != null) {
+            bypass += "geosite:category-ru"
+            if (preset.ip) bypass += "geoip:ru"
+        }
+        return obj("global" to true,"lan" to (preset?.lan == true),"proxy_dns" to true,"overlay" to overlay,
+            "block" to JSONArray(ipv4(entries(block,"Блокировать"))),
+            "proxy" to JSONArray(ipv4(entries(proxy,"Через VPN"))),"direct" to JSONArray(bypass)).toString()
+    }
+
+    fun xray(context: Context, preset: RuRouting?, strict: Boolean): JSONArray? {
+        if (strict && block.isBlank() || empty && preset == null) return null
+        val rules = JSONArray()
+        fun add(tag: String, field: String, values: List<String>) {
+            if (values.isNotEmpty()) rules.put(obj("type" to "field", "inboundTag" to JSONArray().put("apps"),
+                "outboundTag" to tag, field to JSONArray(values)))
+        }
+        fun group(tag: String, lines: List<String>, ru: RuRouting? = null) {
+            val domains = lines.filter { it.startsWith("domain:") }.toMutableList()
+            val networks = lines.filter { it.startsWith("ip:") }.map { it.substring(3) }.toMutableList()
+            if (ru != null) {
+                domains += RuAssets.domains(context)
+                if (ru.ip) networks += RuAssets.networks(context)
+                if (ru.lan) networks += listOf("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","fc00::/7","fe80::/10")
+            }
+            add(tag,"domain",domains)
+            add(tag,"ip",networks)
+        }
+        group("block",entries(block,"Блокировать"))
+        if (!strict) {
+            rules.put(obj("type" to "field","inboundTag" to JSONArray().put("apps"),
+                "outboundTag" to "proxy","port" to "53"))
+            group("proxy",entries(proxy,"Через VPN"))
+            group("direct",entries(direct,"Напрямую"),preset)
+        }
+        return rules
+    }
+
+    companion object {
+        fun parse(source: JSONObject) = ManualRoutes(source.get("block") as String,
+            source.get("proxy") as String, source.get("direct") as String)
 
         private fun entry(raw: String): String {
             require(raw.length <= 512 && '%' !in raw)

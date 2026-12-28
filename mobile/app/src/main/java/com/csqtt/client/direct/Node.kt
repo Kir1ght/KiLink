@@ -197,7 +197,9 @@ internal fun xrayConfig(node: Node, ip: String, login: ProbeLogin, tun: Boolean 
     if (tun && routes != null) {
         appTun.put("tag","apps").put("sniffing",obj("enabled" to true,"routeOnly" to true,
             "destOverride" to JSONArray(listOf("http","tls","quic"))))
-        outgoing.put(obj("protocol" to "freedom","tag" to "direct","settings" to JSONObject()))
+        val destinations = (0 until routes.length()).map { routes.getJSONObject(it).getString("outboundTag") }
+        if ("direct" in destinations) outgoing.put(obj("protocol" to "freedom","tag" to "direct","settings" to JSONObject()))
+        if ("block" in destinations) outgoing.put(obj("protocol" to "blackhole","tag" to "block","settings" to JSONObject()))
         config.put("routing",obj("domainStrategy" to "AsIs","rules" to routes))
     }
     return config.toString()

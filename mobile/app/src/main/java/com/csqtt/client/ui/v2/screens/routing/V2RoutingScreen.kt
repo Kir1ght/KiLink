@@ -315,21 +315,21 @@ fun V2RoutingScreen(
                     }
                 }
             } else {
-                TrafficEditor(draft) { draft = it }
-                if (draft.mode != profile.mode || draft.ru != profile.ru) {
-                    Text("Списки приложений и обычные правила сохраняются отдельно. Нажмите «Применить».",
-                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                }
-                if (!draft.enabled || !draft.ru) V2RoutingCard(
+                TrafficEditor(profile,draft) { draft = it }
+                val count = if (isWhitelist) persistedWhitelist.size else persistedBlacklist.size
+                V2RoutingCard(
                     icon = Icons.Rounded.Apps,
                     title = "Приложения",
-                    countLabel = appsCountLabel(
+                    countLabel = if (profile.ruActive) "Сохранено: $count · не применяется"
+                    else if (draft.enabled && draft.ru) "После применения RU список отключится"
+                    else appsCountLabel(
                         isWhitelist = isWhitelist,
                         blacklistSize = persistedBlacklist.size,
                         whitelistSize = persistedWhitelist.size,
                     ),
                     onClick = { showAppsDialog = true },
                 )
+                if (draft.enabled) AddressEditor(draft) { draft = it }
                 if (draft.mode == RuleMode.CLASSIC) {
                     V2RoutingCard(
                         icon = Icons.Rounded.Lan,
@@ -355,6 +355,7 @@ fun V2RoutingScreen(
                         countLabel = "Обычные правила VK",
                         onClick = { showRulesTransferDialog = true },
                     )
+                    AddressEditor(draft) { draft = it }
                 }
             }
         }
@@ -367,6 +368,7 @@ fun V2RoutingScreen(
         V2AppsRoutingDialog(
             appsList = appsList,
             simple = draft.mode == RuleMode.SIMPLE,
+            inactive = profile.ruActive,
             isAppsLoading = isAppsLoading || !isMigrationReady,
             isWhitelist = isWhitelist,
             blacklist = persistedBlacklist,
@@ -383,7 +385,9 @@ fun V2RoutingScreen(
                             whitelist = white.sorted().joinToString(","),
                             isWhitelist = modeWhite,
                         )
-                        TunnelManager.reloadVpn()
+                        if (!TrafficProfile.read(context).ruActive && !TunnelManager.serverRoutingActive.value) {
+                            TunnelManager.reloadVpn()
+                        }
                     }
                 }
             },
@@ -453,7 +457,6 @@ fun V2RoutingScreen(
             domainIsWhitelist = domainIsWhitelist,
             templateDomainsEnabled = templateDomainsEnabled,
             excludeRuZones = excludeRuZonesEnabled,
-            templateDomains = templateDomains,
             directDomainsBlackStr = directDomainsBlackStr,
             directDomainsWhiteStr = directDomainsWhiteStr,
             ipIsWhitelist = ipIsWhitelist,

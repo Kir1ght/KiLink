@@ -103,6 +103,7 @@ private val PackageSetSaver = listSaver<Set<String>, String>(
 internal fun V2AppsRoutingDialog(
     appsList: List<AppItem>,
     simple: Boolean = false,
+    inactive: Boolean = false,
     isAppsLoading: Boolean,
     isWhitelist: Boolean,
     blacklist: Set<String>,
@@ -265,7 +266,8 @@ internal fun V2AppsRoutingDialog(
 
             Spacer(modifier = Modifier.height(V2Spacing.Sm))
 
-            Text(if (modeIsWhitelist) "В туннеле только выбранные приложения."
+            Text(if (inactive) "RU напрямую: список можно менять. Он сохранится и не повлияет на подключение."
+                else if (modeIsWhitelist) "В туннеле только выбранные приложения."
                 else "Выбранные приложения идут напрямую.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
             Spacer(modifier = Modifier.height(V2Spacing.Sm))
             OutlinedTextField(
@@ -481,14 +483,11 @@ internal fun V2DomainsRoutingDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = V2Theme.colors
-    val templateSet = remember(templateDomains) { templateDomains.toSet() }
     var modeIsWhitelist by rememberSaveable { mutableStateOf(isWhitelist) }
     var templateEnabled by rememberSaveable { mutableStateOf(templateDomainsEnabled) }
     var blackText by rememberSaveable {
         mutableStateOf(
-            parseDomainsFromText(blackStr)
-                .filter { !templateDomainsEnabled || it !in templateSet }
-                .joinToString("\n"),
+            parseDomainsFromText(blackStr).joinToString("\n"),
         )
     }
     var whiteText by rememberSaveable {
@@ -900,7 +899,6 @@ internal fun V2RulesTransferDialog(
     domainIsWhitelist: Boolean,
     templateDomainsEnabled: Boolean,
     excludeRuZones: Boolean,
-    templateDomains: List<String>,
     directDomainsBlackStr: String,
     directDomainsWhiteStr: String,
     ipIsWhitelist: Boolean,
@@ -954,14 +952,7 @@ internal fun V2RulesTransferDialog(
             domainsObj.put("template_domains", templateDomainsEnabled)
             domainsObj.put("exclude_ru_zones", excludeRuZones)
             val blackArr = JSONArray()
-            val templateSet = templateDomains.toSet()
-            val blackList = parseDomainsFromText(directDomainsBlackStr)
-            val customOnly = if (templateDomainsEnabled) {
-                blackList.filter { !templateSet.contains(it) }
-            } else {
-                blackList
-            }
-            customOnly.forEach { blackArr.put(it) }
+            parseDomainsFromText(directDomainsBlackStr).forEach { blackArr.put(it) }
             domainsObj.put("blacklist", blackArr)
             val whiteArr = JSONArray()
             parseDomainsFromText(directDomainsWhiteStr).forEach { whiteArr.put(it) }
@@ -1252,8 +1243,11 @@ internal fun V2RulesTransferDialog(
         RoutingPersistence.scope.launch {
             try {
                 actions.forEach { it() }
-                if (needsAppsReload) TunnelManager.reloadVpn()
-                if (needsRoutingPush) TunnelManager.pushLocalRouting(context)
+                val applied = com.csqtt.client.direct.TrafficProfile.read(context)
+                if (needsAppsReload && !applied.ruActive && !TunnelManager.serverRoutingActive.value) {
+                    TunnelManager.reloadVpn()
+                }
+                if (needsRoutingPush && !applied.enabled) TunnelManager.pushLocalRouting(context)
                 context.showRaisedToast(
                     if (truncated) {
                         "Правила импортированы (лимит $MAX_ROUTING_RULES на список)"

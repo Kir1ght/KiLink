@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import com.csqtt.client.CsqttApplication
 import com.csqtt.client.TunVpnService
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +21,80 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = CsqttApplication::class)
 class GuardServiceTest {
+    @Test fun previousProfilesAndPartiallyFilledListsRoundTrip() {
+        val old = org.json.JSONObject().put("ruDirect",true).put("ruRules",RuRouting(proxy = "private.ru").portable())
+        val migrated = TrafficProfile.from(RuleMode.SIMPLE,old)
+        assertTrue(migrated.ruActive)
+        assertEquals("private.ru",migrated.rules.proxy)
+        for (mode in RuleMode.entries) for (mask in 0..7) {
+            val manual = ManualRoutes(
+                if (mask and 1 != 0) "deny.example" else "",
+                if (mask and 2 != 0) "private.ru" else "",
+                if (mask and 4 != 0) "local.example" else ""
+            )
+            val profile = migrated.copy(mode = mode,manual = manual)
+            val stored = profile.writeTo(org.json.JSONObject()).toString()
+            assertEquals(profile,TrafficProfile.from(mode,org.json.JSONObject(stored)))
+        }
+    }
+
+    @Test fun ruSkipsLocalAppListsWithoutDeletingOrReplacingServerPolicy() = kotlinx.coroutines.runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = com.csqtt.client.SettingsStore(ctx)
+        val saved = TrafficProfile.read(ctx)
+        val black = store.excludedApps.first()
+        val white = store.whitelistApps.first()
+        val mode = store.isWhitelist.first()
+        val ru = TrafficProfile(RuleMode.SIMPLE,ru = true)
+        val server = com.csqtt.client.ServerRoutingRule(true,listOf("server.example"), emptyList(),false)
+        try {
+            for (whitelist in listOf(false,true)) {
+                ru.save(ctx)
+                store.saveAppRoutingLists("black.example","white.example",whitelist)
+                assertEquals(false to emptySet<String>(),AppSelection.vkPackages(ctx,ru,null))
+                assertTrue(AppSelection.canStartVk(ctx))
+                assertEquals(AppSelection(),AppSelection.xray(ctx))
+                assertEquals(true to setOf("server.example"),AppSelection.vkPackages(ctx,ru,server))
+                ru.copy(ru=false).save(ctx)
+                assertEquals(whitelist to setOf(if (whitelist) "white.example" else "black.example"),
+                    AppSelection.vkPackages(ctx,TrafficProfile.read(ctx),null))
+                assertEquals(!whitelist,AppSelection.canStartVk(ctx))
+            }
+        } finally {
+            store.saveAppRoutingLists(black,white,mode)
+            saved.save(ctx)
+        }
+    }
+
+    @Test fun manualRulesStayInTheirOwnModeAndStrictKeepsBlocks() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val manual = ManualRoutes("deny.ru", "deny.ru\nprivate.ru\n2.56.24.2", "private.ru\nvk.com\n2.56.24.0/22")
+        val normal = TrafficProfile(manual = manual, domains = "my.example")
+        assertEquals(normal,TrafficProfile.from(RuleMode.CLASSIC,normal.writeTo(org.json.JSONObject())))
+        val node = DirectImport.parse("trojan://test@server.example:443").nodes.single()
+        val login = ProbeLogin(30001,"fixture")
+        fun config(strict: Boolean) = xrayConfig(node,"192.0.2.1",login,routes = normal.xrayRules(ctx,strict))
+        val routes = requireNotNull(normal.xrayRules(ctx,false))
+        assertEquals(listOf("block","proxy","proxy","proxy","direct","direct"),
+            (0 until routes.length()).map { routes.getJSONObject(it).getString("outboundTag") })
+        assertTrue(config(true).contains("blackhole"))
+        assertFalse(config(true).contains("freedom"))
+        assertTrue(org.json.JSONObject(normal.json()).getBoolean("overlay"))
+        val simple = normal.copy(mode = RuleMode.SIMPLE)
+        assertTrue(simple.json().contains("my.example"))
+        assertFalse(simple.json().contains("deny.ru"))
+        assertFalse(simple.copy(ru=true).json().contains("my.example"))
+        assertNull(simple.xrayRules(ctx,true))
+        assertThrows(IllegalArgumentException::class.java) {
+            simple.copy(domains = "192.0.2.4").writeTo(org.json.JSONObject())
+        }
+        System.getenv("KILINK_TRAFFIC_QA")?.let {
+            java.io.File(it).mkdirs()
+            java.io.File(it,"manual.json").writeText(config(false))
+            java.io.File(it,"manual-strict.json").writeText(config(true))
+        }
+    }
+
     @Test fun ruRoutingIsPortableAndStrictHasNoDirectPath() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val rules = RuRouting(proxy = "private.ru\n2.56.24.2",direct = "пример.рф\nextra.example\n2001:db8::/32")
@@ -123,17 +198,17 @@ class GuardServiceTest {
     }
 
     @Test fun updateRequiresOfficialUrlAndDigest() {
-        val name = "KiLink-2.5.3-253-arm64-RELEASE.apk"
+        val name = "KiLink-2.5.4-254-arm64-RELEASE.apk"
         val item = org.json.JSONObject().put("name",name).put("size",40_000_000)
             .put("digest","sha256:" + "f".repeat(64))
-            .put("browser_download_url","https://github.com/Kir1ght/KiLink/releases/download/v2.5.3/$name")
-        val data = org.json.JSONObject().put("tag_name","v2.5.3").put("draft",false)
+            .put("browser_download_url","https://github.com/Kir1ght/KiLink/releases/download/v2.5.4/$name")
+        val data = org.json.JSONObject().put("tag_name","v2.5.4").put("draft",false)
             .put("prerelease",false).put("assets",org.json.JSONArray().put(item))
-        assertEquals(253,releaseFrom(data).code)
+        assertEquals(254,releaseFrom(data).code)
         val url = item.getString("browser_download_url")
-        data.put("tag_name","arch-2.5.3-1")
+        data.put("tag_name","arch-2.5.4-1")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
-        data.put("tag_name","v2.5.3")
+        data.put("tag_name","v2.5.4")
         item.put("browser_download_url","https://example.org/$name")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
         item.put("browser_download_url",url).put("digest","invalid")

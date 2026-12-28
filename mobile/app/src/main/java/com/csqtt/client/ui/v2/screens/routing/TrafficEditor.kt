@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -22,9 +24,12 @@ import com.csqtt.client.direct.TrafficProfile
 import com.csqtt.client.direct.Direct
 import com.csqtt.client.direct.RuleMode
 import com.csqtt.client.ui.v2.components.V2Card
+import com.csqtt.client.ui.v2.design.V2Theme
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 
 @Composable
-internal fun TrafficEditor(draft: TrafficProfile, edit: (TrafficProfile) -> Unit) {
+internal fun TrafficEditor(profile: TrafficProfile, draft: TrafficProfile, edit: (TrafficProfile) -> Unit) {
     val strict by Direct.strict.collectAsState()
     V2Card(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
         Text("Правила трафика", style = MaterialTheme.typography.titleMedium)
@@ -35,21 +40,63 @@ internal fun TrafficEditor(draft: TrafficProfile, edit: (TrafficProfile) -> Unit
         }
         when (draft.mode) {
             RuleMode.SIMPLE -> {
-                Toggle("RU напрямую", draft.ru) { edit(draft.copy(ru = it)) }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (ru in listOf(false,true)) {
+                        val chosen = draft.ru == ru
+                        val colors = V2Theme.colors
+                        V2Card(modifier = Modifier.weight(1f).semantics { selected = chosen },
+                            color = if (chosen) colors.accentSoft else colors.surfaceElevated,
+                            borderColor = if (chosen) colors.accent else null,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                            onClick = { edit(draft.copy(ru = ru)) }) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (ru) "RU напрямую" else "Список доменов",
+                                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                                    color = if (chosen) colors.scheme.onPrimaryContainer else colors.textPrimary)
+                                if (chosen) Icon(Icons.Filled.Check, null, Modifier.size(16.dp),
+                                    tint = colors.scheme.onPrimaryContainer)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 if (draft.ru) {
-                    Note(".ru, .рф, .su и российские сервисы в других зонах, включая vk.com и avito.st, идут напрямую. Остальное — через VPN. Выбирать приложения не нужно.")
-                    Note("При прямом подключении виден ваш обычный IP.")
+                    Note(".ru, .рф, .su, VK и другие российские сервисы видят ваш обычный IP. Остальное — через VPN.")
                 } else {
-                    Note("Один список для ВК, Direct и Auto. Белый — через VPN только выбранные приложения, чёрный — все, кроме выбранных.")
+                    Note("Список приложений определяет охват VPN. Для них можно добавить домены напрямую. Готовые списки RU отключены.")
                 }
             }
-            RuleMode.CLASSIC -> Note("Приложения, адреса и домены только для ВК. В Direct и Auto весь трафик идёт через сервер.")
+            RuleMode.CLASSIC -> Note("Ручные правила ниже действуют в VK, Direct и Auto. Списки приложений, IP и доменов относятся к VK.")
         }
-        if (strict) Note("Строгая защита Xray: в Direct и Auto весь трафик через VPN. RU напрямую и списки приложений для них отключены.")
+        if (profile != draft && !profile.review) Note("Сохранено: ${profile.title}. Для смены правил нажмите «Применить».")
+        if (strict) Note("Строгая защита Xray: в Direct и Auto блокировки действуют, прямой выход и исключения приложений отключены.")
         if (draft.review) Text("Прежний режим удалён. Его блокировки и исключения не перенесутся. Проверьте списки и нажмите «Применить». До этого запуск VPN приостановлен.",
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
-    if (draft.ru && draft.enabled) RuEditor(draft.rules) { edit(draft.copy(rules = it)) }
+}
+
+@Composable
+internal fun AddressEditor(draft: TrafficProfile, edit: (TrafficProfile) -> Unit) {
+    when {
+        draft.enabled && draft.ru -> RuEditor(draft.rules) { edit(draft.copy(rules = it)) }
+        draft.enabled -> V2Card {
+            OutlinedTextField(draft.domains,{ edit(draft.copy(domains = it)) },Modifier.fillMaxWidth(),
+                label = { Text("Домены напрямую") },placeholder = { Text("example.org") },maxLines = 5)
+            Note("По одному домену в строке, включая поддомены. Оставьте пустым, чтобы выбирать только приложения.")
+        }
+        else -> V2Card {
+            val manual = draft.manual
+            Text("Ручные правила",style = MaterialTheme.typography.titleMedium)
+            Note("Сначала эти правила сверху вниз, затем готовые списки. По одному домену, IP или CIDR в строке.")
+            OutlinedTextField(manual.block,{ edit(draft.copy(manual = manual.copy(block = it))) },
+                Modifier.fillMaxWidth(),label = { Text("Блокировать") },maxLines = 4)
+            OutlinedTextField(manual.proxy,{ edit(draft.copy(manual = manual.copy(proxy = it))) },
+                Modifier.fillMaxWidth(),label = { Text("Через VPN") },maxLines = 4)
+            OutlinedTextField(manual.direct,{ edit(draft.copy(manual = manual.copy(direct = it))) },
+                Modifier.fillMaxWidth(),label = { Text("Напрямую") },maxLines = 4)
+            Note("При прямом подключении виден обычный IP. Правила действуют внутри VPN. Если имя скрыто, используйте IP.")
+        }
+    }
 }
 
 @Composable

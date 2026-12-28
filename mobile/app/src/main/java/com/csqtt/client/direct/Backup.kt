@@ -102,8 +102,7 @@ internal object Backup {
     suspend fun export(ctx: Context, uri: Uri, password: CharArray) {
         val traffic = TrafficProfile.read(ctx)
         require(!traffic.review)
-        val json = JSONObject().put("traffic",traffic.mode.name).put("options",portableOptions(Direct.prefs.all))
-            .put("ruDirect",traffic.ru).put("ruRules",traffic.rules.portable())
+        val json = traffic.writeTo(JSONObject()).put("traffic",traffic.mode.name).put("options",portableOptions(Direct.prefs.all))
             .put("profiles",SettingsStore(ctx).exportConnections()).put("feeds",Direct.catalog.exportFeeds())
         val plain = json.toString().toByteArray()
         val bytes = try { Vault.seal(password,plain) } finally { plain.fill(0) }

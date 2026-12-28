@@ -84,7 +84,7 @@ class RoutingTests(unittest.TestCase):
             routes = routing.xray_rules(routing.policy(settings))
         config = kilink.xray_config({"protocol": "vless"}, 18080, "fixture", routes)
         self.assertEqual(config["outbounds"][0]["tag"], "proxy")
-        self.assertEqual([r["outboundTag"] for r in routes], ["block", "proxy", "proxy", "direct", "direct"])
+        self.assertEqual([r["outboundTag"] for r in routes], ["block", "proxy", "proxy", "block", "direct", "direct"])
         self.assertIn("10.0.0.0/8", routes[-1]["ip"])
         tun, probe = config["inbounds"]
         self.assertTrue(tun["sniffing"]["routeOnly"])
@@ -92,6 +92,24 @@ class RoutingTests(unittest.TestCase):
         for rule in routes:
             self.assertEqual(rule["inboundTag"], [tun["tag"]])
             self.assertNotEqual("ip" in rule, "domain" in rule)
+
+    def test_manual_rules_precede_both_ad_and_ru_sets(self):
+        manual = {"mode": "normal", "ads": True, "ru": True, "block": "deny.ru",
+                  "proxy": "adfox.ru\ndeny.ru", "direct": "a.mts.ru\nadfox.ru\n192.0.2.1"}
+        simple = {"mode": "simple", "simpleRu": True, "ads": True,
+                  "ruRules": {"format": "kilink-ru-1", "lan": True, "ip": True,
+                              "proxy": manual["proxy"], "direct": manual["direct"]}}
+        for config in (manual, simple):
+            with patch.object(routing, "ASSETS", ASSETS):
+                rows = routing.xray_rules(routing.policy(config))
+            def resolve(name, rules=rows):
+                return next(r["outboundTag"] for r in rules if any(
+                    ("." + name).endswith("." + v.removeprefix("domain:")) for v in r.get("domain", [])))
+            self.assertEqual(resolve("deny.ru"), "block" if config is manual else "proxy")
+            self.assertEqual(resolve("adfox.ru"), "proxy")
+            self.assertEqual(resolve("a.mts.ru"), "direct")
+            self.assertEqual(resolve("mc.yandex.ru"), "block")
+            self.assertEqual(resolve("example.ru"), "direct")
 
     def test_invalid_or_overbroad_input_is_not_silently_fixed(self):
         for item in ("https://vk.com", "192.0.2.2/24", "256.0.0.1", "test.*", "a..ru",

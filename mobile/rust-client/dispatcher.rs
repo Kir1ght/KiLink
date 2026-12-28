@@ -1230,6 +1230,8 @@ impl Dispatcher {
             }
             return;
         }
+        // Server policies replace local exceptions. Only a local refresh restores them.
+        let local_overlay = payload.starts_with("local=1;");
         let mut enabled = false;
         let mut ru = false;
         let mut template = false;
@@ -1267,8 +1269,14 @@ impl Dispatcher {
             }
         }
         domains.truncate(1024);
+        let traffic = if local_overlay {
+            match crate::traffic::Rules::local() {
+                Ok(rules) => rules.filter(|r| r.overlay),
+                Err(_) => return,
+            }
+        } else { None };
         let new_config = DomainRoutingConfig {
-            traffic: None,
+            traffic,
             enabled,
             exclude_ru_zones: ru,
             template_domains: template,
@@ -1279,7 +1287,7 @@ impl Dispatcher {
             ip_rules: Arc::new(ip_rules),
         };
         let current = self.domain_routing.load();
-        if current.traffic.is_none()
+        if current.traffic.is_none() && new_config.traffic.is_none()
             && current.enabled == enabled && current.exclude_ru_zones == ru
             && current.template_domains == template && current.is_whitelist == is_whitelist
             && current.ip_routing_enabled == ip_routing_enabled

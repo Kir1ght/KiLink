@@ -19,6 +19,8 @@ struct Profile {
     lan: bool,
     #[serde(default)]
     proxy_dns: bool,
+    #[serde(default)]
+    overlay: bool,
     proxy: Vec<String>,
     direct: Vec<String>,
     block: Vec<String>,
@@ -134,7 +136,10 @@ impl Group {
 #[derive(Debug)]
 pub struct Rules {
     pub proxy_dns: bool,
+    pub overlay: bool,
     block: Group,
+    preset_block: Group,
+    preset_direct: Group,
     proxy: Group,
     direct: Group,
     default: Path,
@@ -155,15 +160,23 @@ impl Rules {
             request.block.len() + request.proxy.len() + request.direct.len() <= 1024,
             "too many traffic rules"
         );
-        let mut direct = Group::compile(&request.direct)?;
+        let (preset_block, block): (Vec<_>, Vec<_>) = request.block.into_iter()
+            .partition(|s| s.starts_with("geosite:"));
+        let (sets, custom): (Vec<_>, Vec<_>) = request.direct.into_iter()
+            .partition(|s| s.starts_with("geosite:") || s.starts_with("geoip:"));
+        let mut preset_direct = Group::compile(&sets)?;
+        let direct = Group::compile(&custom)?;
         if request.lan {
-            direct.ips.extend(parse_ip_rules(
+            preset_direct.ips.extend(parse_ip_rules(
                 "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16",
             ));
         }
         Ok(Self {
             proxy_dns: request.proxy_dns,
-            block: Group::compile(&request.block)?,
+            overlay: request.overlay,
+            block: Group::compile(&block)?,
+            preset_block: Group::compile(&preset_block)?,
+            preset_direct,
             proxy: Group::compile(&request.proxy)?,
             direct,
             default: if request.global {
@@ -179,22 +192,50 @@ impl Rules {
     }
 
     pub fn route(&self, ip: &IpAddr, domain: Option<&str>) -> Path {
+        self.explicit(ip, domain).unwrap_or(self.default)
+    }
+
+    pub fn explicit(&self, ip: &IpAddr, domain: Option<&str>) -> Option<Path> {
         let host = domain.map(|name| name.trim_end_matches('.').to_ascii_lowercase());
-        if self.block.matches(ip, host.as_deref()) {
+        Some(if self.block.matches(ip, host.as_deref()) {
             Path::Block
         } else if self.proxy.matches(ip, host.as_deref()) {
             Path::Proxy
         } else if self.direct.matches(ip, host.as_deref()) {
             Path::Direct
+        } else if self.preset_block.matches(ip, host.as_deref()) {
+            Path::Block
+        } else if self.preset_direct.matches(ip, host.as_deref()) {
+            Path::Direct
         } else {
-            self.default
-        }
+            return None;
+        })
+    }
+
+    pub fn decision(&self, ip: &IpAddr, domain: Option<&str>) -> Option<Path> {
+        if self.overlay { self.explicit(ip, domain) } else { Some(self.route(ip, domain)) }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_actions_precede_builtin_sets_and_overlay_can_fall_through() {
+        let rules = Rules::parse(r#"{"global":true,"lan":true,"overlay":true,
+            "block":["geosite:category-ads-all","domain:deny.ru"],
+            "proxy":["domain:deny.ru","domain:adfox.ru"],
+            "direct":["domain:adfox.ru","domain:a.mts.ru","geosite:category-ru"]}"#).unwrap();
+        let ip = "192.0.2.1".parse().unwrap();
+        for (domain, expected) in [
+            ("deny.ru", Some(Path::Block)), ("adfox.ru", Some(Path::Proxy)),
+            ("api.a.mts.ru", Some(Path::Direct)), ("mc.yandex.ru", Some(Path::Block)),
+            ("other.ru", Some(Path::Direct)), ("other.org", None),
+        ] {
+            assert_eq!(rules.decision(&ip, Some(domain)), expected, "{domain}");
+        }
+    }
 
     #[test]
     fn ru_allocations_obey_exceptions_and_boundaries() {

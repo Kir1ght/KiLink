@@ -27,11 +27,17 @@ import kotlinx.coroutines.launch
                 val apps = (if (white) store.whitelistApps else store.excludedApps).first()
                     .split(',').count { it.isNotBlank() }
                 val traffic = TrafficProfile.read(context)
-                val rules = if (traffic.ruActive && (vk || !strict))
-                    "RU напрямую: для прямых соединений виден обычный IP. Список приложений не применяется."
-                else if (vk || (traffic.enabled && !strict))
-                    (if (white) "Только выбранные: $apps" else "Исключения в настройках: $apps")
-                else "Охват: все приложения, кроме KiLink"
+                val rules = when {
+                    vk && TunnelManager.serverRoutingActive.value -> "VK: действуют правила сервера."
+                    !vk && strict -> "Строгая защита: прямые маршруты и исключения приложений отключены."
+                    traffic.ruActive -> "RU напрямую: для прямых соединений виден обычный IP. Список приложений не применяется."
+                    else -> {
+                        val coverage = if (!vk && !traffic.enabled) "Охват: все приложения, кроме KiLink"
+                            else if (white) "Только выбранные: $apps" else "Исключения в настройках: $apps"
+                        val bypass = if (traffic.enabled) traffic.domains else traffic.manual.direct
+                        coverage + if (bypass.isBlank()) "" else "\nЕсть прямые маршруты: сайт может видеть ваш обычный IP."
+                    }
+                }
                 val exit = if (vk) "VK: независимый адрес выхода неизвестен."
                     else runCatching { checkExitIp(context,false) }.getOrNull() ?: "Выход Xray не подтверждён"
                 report = "$rules\n$exit"
