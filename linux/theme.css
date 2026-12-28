@@ -1,4 +1,4 @@
-/* A palette supplies only the foreground pair and portrait tint. */
+/* Fixed palettes supply the foreground pair and portrait tint. */
 :root {
   --day:#604198; --night:#d1b7fa; --hue:-49deg;
   --spectrum-a:#247162; --spectrum-b:#95d9c7;
@@ -65,6 +65,32 @@
   --textPrimary:#fff; --textSecondary:#d1d1d9;
 }
 :root.light[data-material=glass] {--textPrimary:#101016;--textSecondary:#454550}
+/* Kiri samples the portrait's current frame. No second animation or page-wide filter:
+   text, popovers and the traffic graph all use the same semantic colours. */
+:root[data-palette=kiri] {
+  --smile:0%; --hue:0deg; --portrait-position:0% 0%;
+  --day:color-mix(in srgb,#a11f60 var(--smile),#464646);
+  --night:color-mix(in srgb,#ff9dcb var(--smile),#b5b5b5);
+  --spectrum-a:color-mix(in srgb,#61479d var(--smile),#585858);
+  --spectrum-b:color-mix(in srgb,#c3b4ff var(--smile),#d9d9d9);
+  --canvas:#101010; --low:#191919; --mid:#202020; --high:#272727; --top:#303030;
+  --textPrimary:#f6f6f6; --textSecondary:#c1c1c1; --borderSubtle:#444;
+  --marker:#9e9e9e; --thumb:#101010; --track:#828282; --ink:#101010;
+  --shade:#080808ab; --warning:color-mix(in srgb,#f4c486 var(--smile),#ccc);
+  accent-color:var(--accent);
+}
+:root.light[data-palette=kiri] {
+  --canvas:#fff; --low:#fbfbfb; --mid:#f6f6f6; --high:#f1f1f1; --top:#ededed;
+  --textPrimary:#191919; --textSecondary:#525252; --borderSubtle:#d7d7d7;
+  --marker:#717171; --track:#676767; --thumb:#fff; --ink:#fff;
+  --shadow:#2222; --warning:color-mix(in srgb,#764400 var(--smile),#4b4b4b);
+}
+:root[data-palette=kiri][data-brightness=amoled] {
+  --canvas:#000; --low:#0b0b0b; --mid:#0f0f0f; --high:#121212; --top:#141414;
+  --borderSubtle:#303030;
+}
+:root[data-palette=kiri][data-material=glass] {--textPrimary:#fff;--textSecondary:#d1d1d1}
+:root.light[data-palette=kiri][data-material=glass] {--textPrimary:#101010;--textSecondary:#454545}
 @supports (backdrop-filter:blur(1px)) {
   :root[data-material=glass] {--blurIntensity:18px}
 }

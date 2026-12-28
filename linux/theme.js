@@ -5,7 +5,7 @@
   const system = matchMedia("(prefers-color-scheme: dark)");
   const axes = {
     brightness:["system","light","dark","amoled"],
-    palette:["lilac","rose","mint","blue","monet"],
+    palette:["kiri","lilac","rose","mint","blue","monet"],
     material:["material","glass","soft"]
   };
   const storage = "appearance";
@@ -36,6 +36,8 @@
     for (const axis of Object.keys(axes)) document.getElementById(axis).value = choice[axis];
     const title = axis => document.getElementById(axis).selectedOptions[0].textContent;
     document.getElementById("sampleText").textContent = `${title("palette")} · ${title("material")}`;
+    document.getElementById("paletteHint").textContent = choice.palette === "kiri" ?
+      "Цвет следует за улыбкой" : "Постоянный цвет";
   }
   function change(axis, value) {
     if (!axes[axis].includes(value)) return;

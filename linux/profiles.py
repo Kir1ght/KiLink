@@ -17,7 +17,7 @@ SYSTEMCTL = "/usr/bin/systemctl"
 MODES = ("auto", "direct", "vk")
 LIMIT = 1024 * 1024
 CLIENTS = {
-    "auto": "KiLink/2.5.0",
+    "auto": "KiLink/2.5.1",
     "v2ray": "v2rayNG/1.10.0",
     "clash": "Clash.Meta/1.19.0",
     "singbox": "sing-box/1.12.0",

@@ -79,9 +79,9 @@
       <div class="row profileHead">
         <div class="heading"><h2 id="heading">Серверы</h2><span id="count"></span></div>
         <div class="modes" role="group" aria-label="Режим подключения">
-        <button data-mode="auto">Авто</button>
-        <button data-mode="direct">Прямой</button>
-        <button data-mode="vk">VK Звонки</button>
+        <button data-mode="auto">Auto</button>
+        <button data-mode="direct">Direct</button>
+        <button data-mode="vk">VK Calls</button>
       </div>
 
         <button id="add"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Импорт</button>
@@ -182,14 +182,15 @@
         <div class="themeFields">
           <label>Яркость
             <select id="brightness">
-              <option value="system">Системная</option><option value="light">Светлая</option>
-              <option value="dark">Тёмная</option><option value="amoled">AMOLED</option>
+              <option value="system">System</option><option value="light">Light</option>
+              <option value="dark">Dark</option><option value="amoled">AMOLED</option>
             </select>
           </label>
           <label>Палитра
             <select id="palette">
-              <option value="monet">Системная</option><option value="lilac">Сирень</option>
-              <option value="rose">Роза</option><option value="mint">Шалфей</option><option value="blue">Василёк</option>
+              <option value="kiri">Kiri</option><option value="monet">System Accent</option>
+              <option value="lilac">Lilac</option><option value="rose">Rose</option>
+              <option value="mint">Sage</option><option value="blue">Cornflower</option>
             </select>
           </label>
           <label>Поверхности
@@ -201,7 +202,8 @@
         </div>
       </div>
       <div class="sample" aria-live="polite">
-        <span class="sampleFace"></span><div><strong>Пример</strong><p id="sampleText"></p></div><b>Aa</b>
+        <span class="sampleFace"></span><div><strong>Пример</strong><p id="sampleText"></p>
+        <p id="paletteHint"></p></div><b>Aa</b>
       </div>
     </section>
     <div class="grid">
@@ -235,8 +237,8 @@
         </div>
         <p>Подключать VPN при загрузке Linux, ещё до открытия панели.</p>
         <label for="boot">Режим при загрузке</label>
-        <select id="boot"><option value="auto">Авто</option><option value="direct">Прямой</option>
-          <option value="vk">VK Звонки</option></select>
+        <select id="boot"><option value="auto">Auto</option><option value="direct">Direct</option>
+          <option value="vk">VK Calls</option></select>
       </section>
       <section class="card">
         <h2>Доступ без пароля</h2>
@@ -247,7 +249,7 @@
     </div>
   </section>
   <div class="bottom"><p id="hint"></p><span id="dirty" hidden>Есть изменения</span></div>
-  <footer><span>KiLink 2.5.0-1 · Linux</span><span>Закрытие вкладки не прерывает соединение</span></footer>
+  <footer><span>KiLink 2.5.1-1 · Linux</span><span>Закрытие вкладки не прерывает соединение</span></footer>
 </main>
 
 <dialog id="importBox" aria-labelledby="importTitle">
@@ -258,7 +260,7 @@
       <textarea id="xlink" aria-label="Подписка или сервер" rows="3" placeholder="HTTPS-ссылка, YAML, JSON, Base64 или ссылки по одной в строке" autocomplete="off" spellcheck="false"></textarea>
       <div class="entry">
         <select id="responseFormat" aria-label="Формат ответа сервера">
-          <option value="auto">Формат ответа · Авто</option>
+          <option value="auto">Формат ответа · Auto</option>
           <option value="v2ray">V2Ray / v2rayNG</option>
           <option value="clash">Clash / Mihomo</option>
           <option value="singbox">sing-box</option>

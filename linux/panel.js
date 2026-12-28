@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const key = location.hash.slice(1) || sessionStorage.getItem("panel");
 if (key) sessionStorage.setItem("panel", key);
 history.replaceState(null, "", "/");
-const names = {auto:"Авто", direct:"Прямой", vk:"VK Звонки"};
+const names = {auto:"Auto", direct:"Direct", vk:"VK Calls"};
 let profile = {}, service = {}, mode = "auto", pending = false, busy = false, polling = false;
 let bootChanged = false, chosen = false, messageTimer, disconnected = false;
 let ruleMode="simple", rulesChanged=false;
@@ -80,17 +80,26 @@ function showRules() {
 }
 // The portrait and colour reflect confirmed service state, including reconnects.
 let faceFrame=0, faceTarget=0, faceAnimation=0, manualStop=false;
+const lastFrame=24, frameMs=40;
+const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
 function portrait(online) {
-  const target=online ? 24 : 0;
+  const target=online ? lastFrame : 0;
   if (target===faceTarget) return;
   faceTarget=target;
   cancelAnimationFrame(faceAnimation);
   const start=performance.now(), from=faceFrame;
-  const animate=(online || manualStop) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const animate=online || manualStop;
   function draw(now) {
-    const step=Math.min(Math.abs(target-from),Math.max(0,Math.round((now-start)/24)));
-    faceFrame=animate ? from+Math.sign(target-from)*step : target;
-    $("portrait").style.backgroundPosition=`${faceFrame%5*25}% ${Math.floor(faceFrame/5)*25}%`;
+    const step=Math.min(Math.abs(target-from),Math.max(0,Math.round((now-start)/frameMs)));
+    const next=animate && !reducedMotion.matches ? from+Math.sign(target-from)*step : target;
+    if (faceFrame!==next) {
+      faceFrame=next;
+      const position=`${faceFrame%5*25}% ${Math.floor(faceFrame/5)*25}%`;
+      $("portrait").style.backgroundPosition=position;
+      const root=document.documentElement.style;
+      root.setProperty("--portrait-position",position);
+      root.setProperty("--smile",`${100*faceFrame/lastFrame}%`);
+    }
     if (faceFrame!==target) faceAnimation=requestAnimationFrame(draw);
   }
   draw(start);
@@ -280,9 +289,9 @@ function render() {
   $("vkAccount").hidden=mode!=="vk";
   $("vkGrid").hidden=mode!=="vk";
   $("add").hidden=mode==="vk";
-  $("heading").textContent=mode==="vk" ? "VK Звонки" : "Серверы";
-  $("explain").textContent=mode==="auto" ? "Авто: до 12 серверов профиля. Задержка TCP — напрямую, проверка HTTPS — через сервер. Повторный выбор только при обрыве." :
-    "Прямой режим всегда подключается к выбранному серверу.";
+  $("heading").textContent=mode==="vk" ? names.vk : "Серверы";
+  $("explain").textContent=mode==="auto" ? "Auto: до 12 серверов профиля. Задержка TCP — напрямую, проверка HTTPS — через сервер. Повторный выбор только при обрыве." :
+    "Direct всегда подключается к выбранному серверу.";
   const rows=visibleNodes();
   $("count").textContent=profile.loaded && mode!=="vk" ? `${rows.length} из ${profile.nodes.length}` : "";
   canMeasure=rows.some(row=>!row.disabled && !row.item.startsWith("HYSTERIA"));

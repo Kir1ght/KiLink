@@ -1,5 +1,5 @@
 pkgname=kilink
-pkgver=2.5.0
+pkgver=2.5.1
 pkgrel=1
 pkgdesc='Local web panel and background VPN for Xray and VK Calls'
 arch=('x86_64')
