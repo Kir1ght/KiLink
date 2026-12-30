@@ -4,7 +4,7 @@
 
 KiLink 2.5.6 для Android и 2.5.6-1 для Arch Linux. В этом выпуске исправлены повторные подключения, обработка DNS и выбор маршрута. [Стенд и проверки](qa/ROUTING.md).
 
-**[Скачать для Android](https://github.com/Kir1ght/KiLink/releases/latest)** · **[Скачать для Arch Linux](https://github.com/Kir1ght/KiLink/releases/tag/arch-2.5.6-1)** · [Сборка и проверки](BUILD.md)
+**[Скачать для Android](https://github.com/Kir1ght/KiLink/releases/latest)** · **[Скачать для Arch Linux](https://github.com/Kir1ght/KiLink/releases/tag/arch-2.5.6-1)** · **[История изменений](CHANGELOG.md)** · [Сборка и проверки](BUILD.md)
 
 | Режим | Подключение |
 |---|---|
