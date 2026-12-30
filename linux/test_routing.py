@@ -14,6 +14,19 @@ ASSETS = Path(__file__).resolve().parents[1] / "mobile/app/src/main/assets/geosi
 
 
 class RoutingTests(unittest.TestCase):
+    def test_dns_respects_block_but_precedes_manual_direct(self):
+        routes = routing.xray_rules(routing.policy({
+            "mode": "normal", "block": "192.0.2.1", "direct": "192.0.2.0/24", "ru": True
+        }))
+        for net in ({}, {"dns": "1.1.1.1"}):
+            rules = kilink.xray_config({"protocol": "vless"}, 18080, "fixture", routes, net)["routing"]["rules"]
+            self.assertEqual(rules[0]["ip"], ["192.0.2.1/32"])
+            self.assertEqual(rules[0]["outboundTag"], "block")
+            dns = next(i for i, rule in enumerate(rules) if rule.get("port") == "53")
+            self.assertEqual(rules[dns]["outboundTag"], "resolver")
+            self.assertTrue(all(rule["outboundTag"] == "block" for rule in rules[:dns]))
+            self.assertTrue(any("192.0.2.0/24" in r.get("ip", []) for r in rules[dns+1:]))
+
     def test_ru_bundle_is_isolated_and_routed_in_order(self):
         extra = {"format": "kilink-ru-1", "ip": True, "lan": True, "proxy": "private.ru\n2.56.24.2",
                  "direct": "пример.рф\nextra.example\n2001:db8::/32"}
@@ -26,14 +39,12 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(vk["proxy_dns"])
         with patch.object(routing, "ASSETS", ASSETS):
             rows = routing.xray_rules(rules)
-        self.assertEqual(rows[0]["port"], "53")
-        self.assertEqual(rows.pop(0)["outboundTag"], "proxy")
-        self.assertEqual([r["outboundTag"] for r in rows], ["proxy", "proxy", "direct", "direct"])
+        self.assertEqual([r["outboundTag"] for r in rows], ["proxy", "proxy", "direct", "direct", "proxy", "direct", "direct"])
         self.assertIn("2.56.24.2/32", rows[1]["ip"])
         self.assertIn("domain:xn--e1afmkfd.xn--p1ai", rows[2]["domain"])
         self.assertNotIn("domain:ordinary.example", rows[2]["domain"])
-        self.assertIn("2.56.24.0/22", rows[3]["ip"])
-        self.assertIn("2001:640::/32", rows[3]["ip"])
+        self.assertEqual(rows[4]["domain"], routing.FORCE_VPN)
+        self.assertIn("geoip:ru", rows[-1]["ip"])
         self.assertEqual(routing.policy(dict(settings, mode="normal"))["direct"], ["domain:ordinary.example"])
         self.assertEqual(routing.policy(dict(settings, simpleRu=False))["direct"], [])
         self.assertNotIn("geoip:ru", routing.policy(dict(settings, ruRules=dict(extra, ip=False)))["direct"])
@@ -48,9 +59,11 @@ class RoutingTests(unittest.TestCase):
     def test_invalid_ru_documents(self):
         data = {"format": "kilink-ru-1", "ip": False, "lan": False, "proxy": "", "direct": ""}
         for invalid in (None, {}, dict(data, ip=1), dict(data, format="foreign"),
-                        dict(data, direct="192.0.2.1/24"), dict(data, password="x"), dict(data, proxy="x.ru\n"*4500)):
+                        dict(data, direct="192.0.2.1/24"), dict(data, block=1), dict(data, proxy="x.ru\n"*4500)):
             with self.assertRaises(routing.InvalidRules):
                 routing.portable_rules(invalid)
+        self.assertNotIn("extra", routing.portable_rules(dict(data, extra=4)))
+        self.assertEqual(["domain:example.ru"], routing.entries(" EXAMPLE.ru \nexample.ru", "direct"))
 
     def test_existing_profile_has_no_bypass(self):
         config = json.loads(Path(kilink.__file__).with_name("config.example.json").read_text())
@@ -65,7 +78,8 @@ class RoutingTests(unittest.TestCase):
         rules = routing.policy(settings)
         self.assertEqual(rules["direct"], ["geosite:category-ru"])
         with patch.object(routing, "ASSETS", ASSETS):
-            domains = routing.xray_rules(rules)[0]["domain"]
+            self.assertEqual(routing.xray_rules(rules)[1]["domain"], ["geosite:category-ru"])
+            domains = (ASSETS / "category-ru.txt").read_text().splitlines()
         for value in ("ru", "su", "xn--p1ai", "vk.com", "yandex.com"):
             self.assertIn("domain:" + value, domains)
         self.assertIn("domain:other.example", routing.policy(dict(settings, mode="normal"))["direct"])
@@ -84,7 +98,7 @@ class RoutingTests(unittest.TestCase):
             routes = routing.xray_rules(routing.policy(settings))
         config = kilink.xray_config({"protocol": "vless"}, 18080, "fixture", routes)
         self.assertEqual(config["outbounds"][0]["tag"], "proxy")
-        self.assertEqual([r["outboundTag"] for r in routes], ["block", "proxy", "proxy", "block", "direct", "direct"])
+        self.assertEqual([r["outboundTag"] for r in routes], ["block", "proxy", "proxy", "proxy", "block", "direct", "direct"])
         self.assertIn("10.0.0.0/8", routes[-1]["ip"])
         tun, probe = config["inbounds"]
         self.assertTrue(tun["sniffing"]["routeOnly"])
@@ -102,14 +116,30 @@ class RoutingTests(unittest.TestCase):
         for config in (manual, simple):
             with patch.object(routing, "ASSETS", ASSETS):
                 rows = routing.xray_rules(routing.policy(config))
+            def expand(entries):
+                for entry in entries:
+                    if entry.startswith("geosite:category-"):
+                        yield from (ASSETS / (entry.split(":")[1] + ".txt")).read_text().splitlines()
+                    elif entry.startswith("geosite:"):
+                        yield from (ASSETS / "force-vpn-domains.txt").read_text().splitlines()
+                    else:
+                        yield entry
+
             def resolve(name, rules=rows):
                 return next(r["outboundTag"] for r in rules if any(
-                    ("." + name).endswith("." + v.removeprefix("domain:")) for v in r.get("domain", [])))
+                    ("." + name).endswith("." + v.removeprefix("domain:")) for v in expand(r.get("domain", []))))
             self.assertEqual(resolve("deny.ru"), "block" if config is manual else "proxy")
             self.assertEqual(resolve("adfox.ru"), "proxy")
             self.assertEqual(resolve("a.mts.ru"), "direct")
             self.assertEqual(resolve("mc.yandex.ru"), "block")
             self.assertEqual(resolve("example.ru"), "direct")
+            for name in ("google.ru", "www.google.ru", "maps.google.ru", "youtube.ru", "instagram.ru",
+                         "openai.ru", "rutracker.ru", "youtube.su", "google.xn--p1ai"):
+                self.assertEqual(resolve(name), "proxy")
+            for name in ("gosuslugi.ru", "ozon.ru", "ya.ru"):
+                self.assertEqual(resolve(name), "direct")
+            override = routing.xray_rules(routing.policy(dict(manual, direct="google.ru")))
+            self.assertEqual(resolve("maps.google.ru", override), "direct")
 
     def test_invalid_or_overbroad_input_is_not_silently_fixed(self):
         for item in ("https://vk.com", "192.0.2.2/24", "256.0.0.1", "test.*", "a..ru",

@@ -9,10 +9,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
+internal class RetryWindow {
+    private var wait = 3000L
+    val first get() = wait == 3000L
+    fun reset() { wait = 3000L }
+    @Synchronized fun failure(connectedMs: Long = 0): Long {
+        if (connectedMs >= 90_000L) reset()
+        val delay = wait
+        wait = minOf(60_000L, wait * 2)
+        return delay
+    }
+}
+
+internal class HeartbeatGate {
+    private var next = 0L
+    @Synchronized fun allow(now: Long): Boolean {
+        if (now < next) return false
+        next = now + AutoPolicy.CHECK_MS
+        return true
+    }
+}
+
 internal enum class RecoveryLevel(val title: String, val period: Long, val silence: Long) {
-    ECONOMY("Экономичная",45_000,90_000),
-    NORMAL("Сбалансированная",15_000,45_000),
-    FAST("Быстрая",8_000,25_000)
+    ECONOMY("Экономичная",30_000,90_000),
+    NORMAL("Сбалансированная",20_000,45_000),
+    FAST("Быстрая",15_000,25_000)
 }
 
 /** Require sustained outgoing activity. A quiet device or one lost packet cannot trigger a restart. */

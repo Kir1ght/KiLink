@@ -38,7 +38,7 @@ internal fun Context.directNotification(text: String, watch: Boolean = false): a
     return builder.build()
 }
 
-private data class Target(val network: Network?, val auto: Boolean, val version: Long)
+private data class Target(val network: Network?, val version: Long)
 private const val ID = 413
 
 /** A burst of callbacks must neither restart the core nor postpone a real handover forever. */
@@ -68,7 +68,12 @@ internal class DirectSession(private val service: TunVpnService) {
     private val core = CoreProcess(context,primary = true)
     private val reserve = CoreProcess(context)
     private var opening = false
-    private var mtu = 1380
+    internal val changingInterface get() = synchronized(this) { opening }
+    private var mtu = 1280
+    private val interfaceRetry = RetryWindow()
+    private val restarts = RetryWindow()
+    private val heartbeatGate = HeartbeatGate()
+    private var requestedNode: String? = null
     @Volatile private var liveNetwork: Network? = null
     private var standby: Pair<Node,Sample?>? = null
     private var nextStandby = 0L
@@ -95,7 +100,7 @@ internal class DirectSession(private val service: TunVpnService) {
     }
 
     @Synchronized private fun signal() {
-        if (closed || tun == null) return
+        if (closed || opening || tun == null) return
         val active = context.physical()
         val previous = target.value
         if (previous != null && previous.version == version.get() &&
@@ -124,7 +129,7 @@ internal class DirectSession(private val service: TunVpnService) {
             show(if (active == null) Stage.WAIT else Stage.SELECTING)
         }
         liveNetwork = active
-        target.value = Target(active,fast,version.get())
+        target.value = Target(active,version.get())
     }
 
     @Synchronized private fun show(stage: Stage, node: Node? = null, delay: Int? = null) {
@@ -154,8 +159,18 @@ internal class DirectSession(private val service: TunVpnService) {
 
     @Synchronized fun begin(auto: Boolean) {
         if (closed) return
+        val selected = if (auto) null else Direct.selected.value
+        val running = Direct.status.value
+        if ((opening || tun != null) && fast == auto && requestedNode == selected) return
+        requestedNode = selected
         Direct.backend.value = if (auto) Mode.AUTO else Mode.MANUAL
         fast = auto
+        // Changing how the next connection is chosen need not interrupt this one.
+        if (tun != null && !opening && running.stage == Stage.ONLINE && core.alive() &&
+            Direct.available(Direct.backend.value).any { it.key == running.node?.key }) {
+            Direct.prefs.edit().putBoolean("fast",auto).apply()
+            return
+        }
         show(Stage.STARTING)
         try {
             if (tun == null && !opening) {
@@ -169,18 +184,40 @@ internal class DirectSession(private val service: TunVpnService) {
             version.incrementAndGet()
             signal()
         } catch (_: Exception) {
-            finish(failed = true)
-            service.stopSelf()
+            if (tun != null || service.guarding) {
+                show(Stage.BLOCKED)
+            } else {
+                finish(failed = true)
+                service.stopSelf()
+            }
+        }
+    }
+
+    @Synchronized fun reloadRules() {
+        if (closed) return
+        version.incrementAndGet()
+        show(Stage.BLOCKED)
+        target.value = null
+        core.stop()
+        if (!opening) {
+            opening = true
+            scope.launch { openInterface() }
         }
     }
 
     private suspend fun openInterface() {
+        val generation = version.get()
         try {
             val apps = AppSelection.xray(context)
             currentCoroutineContext().ensureActive()
             synchronized(this) {
                 if (closed) return
+                if (version.get() != generation) {
+                    scope.launch { openInterface() }
+                    return
+                }
                 openVpn(apps)
+                interfaceRetry.reset()
                 opening = false
                 signal()
             }
@@ -189,11 +226,27 @@ internal class DirectSession(private val service: TunVpnService) {
         } catch (e: Exception) {
             withContext(Dispatchers.Main) {
                 if (!closed) {
-                    val reason = if (e is IllegalArgumentException) R.string.xr_apps_error else R.string.dx_failed
-                    deviceEvent("xray_interface_error",service.getString(reason),true)
-                    Direct.toast(reason)
-                    finish(failed = true)
-                    service.stopSelf()
+                    if (generation != version.get()) {
+                        scope.launch { openInterface() }
+                        return@withContext
+                    }
+                    val reason = when {
+                        VpnService.prepare(service) != null -> R.string.dx_permission
+                        e is IllegalArgumentException -> R.string.xr_apps_error
+                        else -> R.string.dx_failed
+                    }
+                    if (interfaceRetry.first) {
+                        deviceEvent("xray_interface_error",service.getString(reason),true)
+                        Direct.toast(reason)
+                    }
+                    if (tun == null && !service.guarding) {
+                        finish(failed = true)
+                        service.stopSelf()
+                    } else {
+                        show(Stage.BLOCKED)
+                        val wait = interfaceRetry.failure()
+                        scope.launch { delay(wait); openInterface() }
+                    }
                 }
             }
         }
@@ -204,14 +257,17 @@ internal class DirectSession(private val service: TunVpnService) {
     private fun openVpn(apps: AppSelection) {
         check(VpnService.prepare(service) == null)
         // Keep this descriptor open throughout handovers, validation and child crashes.
-        mtu = LinkOptions.mtu(context,1380)
+        mtu = LinkOptions.mtu(context,1360)
         val builder = service.Builder().setSession(service.getString(R.string.dx_tile))
             .setMtu(mtu).setBlocking(false)
             .addAddress("10.231.23.1",32).addAddress("fd85:246d:3747::1",128)
             .addRoute("0.0.0.0",0).addRoute("::",0)
         LinkOptions.dns(listOf("1.1.1.1","9.9.9.9")).forEach { builder.addDnsServer(it) }
         apps.filter(builder,service.packageName)
+        val old = tun
         tun = requireNotNull(builder.establish())
+        service.releaseGuard()
+        runCatching { old?.close() }
     }
 
     private fun observe() {
@@ -221,7 +277,8 @@ internal class DirectSession(private val service: TunVpnService) {
         runCatching { manager.registerNetworkCallback(uplinks, callback) }
         scope.launch {
             Direct.catalog.ready.await()
-            target.filterNotNull().collectLatest { request ->
+            target.collectLatest { request ->
+                if (request == null) return@collectLatest
                 Pings.stopManual()
                 try {
                     if (request.network == null) {
@@ -313,17 +370,15 @@ internal class DirectSession(private val service: TunVpnService) {
 
     private suspend fun runSession(request: Target) {
         var net = requireNotNull(request.network)
-        val auto = request.auto
-        var backoff = 3L
         var failedKey: String? = null
         var incident = false
-        var unstable = 0
         while (currentCoroutineContext().isActive && target.value == request) {
             if (context.physical() != net) {
                 signal()
                 delay(500)
                 continue
             }
+            val auto = fast
             val nodes = if (auto) eligible(net,Direct.available(Mode.AUTO)) else Direct.available(Mode.MANUAL)
             if (nodes.isEmpty()) { show(Stage.BLOCKED); delay(4000); continue }
             show(Stage.SELECTING)
@@ -335,11 +390,9 @@ internal class DirectSession(private val service: TunVpnService) {
                 else bringUp(request,net,nodes.single(),null)
             if (!success) {
                 onCoreFailure()
-                delay(backoff*1000)
-                backoff = (backoff*2).coerceAtMost(60)
+                delay(restarts.failure())
                 continue
             }
-            backoff = 3
             val started = SystemClock.elapsedRealtime()
             if (incident && Recovery.level() != null) {
                 Recovery.record(context,when {
@@ -354,6 +407,7 @@ internal class DirectSession(private val service: TunVpnService) {
             var policy = Direct.autoPolicy.value
             var health = AutoHealth(policy,nextSwitch)
             var lastIo = runCatching { IoPoint.now() }.getOrNull()
+            var earliest = started + AutoPolicy.CHECK_MS
             var nextCheck = started + (Recovery.level()?.period ?: AutoPolicy.CHECK_MS)
             while (currentCoroutineContext().isActive && core.alive()) {
                 delay(minOf(1500L,(nextCheck - SystemClock.elapsedRealtime()).coerceAtLeast(200L)))
@@ -364,12 +418,12 @@ internal class DirectSession(private val service: TunVpnService) {
                     net = latest
                     dropReserve()
                     health = AutoHealth(policy,nextSwitch)
-                    nextCheck = SystemClock.elapsedRealtime()
+                    nextCheck = maxOf(earliest,SystemClock.elapsedRealtime())
                 }
                 val saving = Options.saving(context)
-                if (standby != null && (saving || !Options.on("reserve") ||
+                if (standby != null && (!fast || saving || !Options.on("reserve") ||
                         Direct.available(Mode.AUTO).none { it.key == standby?.first?.key })) dropReserve()
-                if (auto && !saving && Options.on("reserve") && context.physical() == net)
+                if (fast && !saving && Options.on("reserve") && context.physical() == net)
                     Direct.status.value.node?.let { prepareReserve(net,it) }
                 val now = SystemClock.elapsedRealtime()
                 val level = Recovery.level()
@@ -377,34 +431,38 @@ internal class DirectSession(private val service: TunVpnService) {
                     sampleAt = now + 3000
                     val point = runCatching { IoPoint.now() }.getOrNull()
                     if (point != null) {
-                        if (silence.observe(point,now,level.silence / 3)) nextCheck = now
+                        if (silence.observe(point,now,level.silence)) nextCheck = maxOf(earliest,now)
                         idle = point == lastIo
                         if (!idle) nextCheck = minOf(nextCheck,sampleAt + level.period)
                     }
                 }
-                if (now < nextCheck || context.physical() != net) continue
+                if (now < nextCheck || now < earliest || context.physical() != net) continue
                 val current = Direct.status.value.node ?: break
                 if (policy != Direct.autoPolicy.value) {
                     policy = Direct.autoPolicy.value
                     health = AutoHealth(policy,nextSwitch)
                 }
-                nextCheck = now + when {
-                    saving || (level != null && idle) -> 60_000L
-                    level != null -> level.period
-                    auto -> AutoPolicy.CHECK_MS
-                    else -> 30_000L
-                }
+                val beforeProbe = runCatching { IoPoint.now() }.getOrNull()
                 val online = core.verify()
-                if (!online && level != null) nextCheck = SystemClock.elapsedRealtime() + 3000L
-                val ms = if (auto && online && !saving) Pings.sample(net,current)?.ms else null
+                val ms = if (fast && online && !saving) Pings.sample(net,current)?.ms else null
+                val completed = SystemClock.elapsedRealtime()
+                earliest = completed + AutoPolicy.CHECK_MS
+                nextCheck = completed + when {
+                    !online -> AutoPolicy.CHECK_MS
+                    saving || idle -> 30_000L
+                    else -> (level?.period ?: if (fast) AutoPolicy.CHECK_MS else 30_000L)
+                        .coerceIn(AutoPolicy.CHECK_MS,30_000L)
+                }
                 if (target.value != request || !core.alive()) break
                 if (context.physical() != net) continue
                 if (online) heartbeat(ms)
-                if (auto && online && Options.on("rating")) history.success(net.networkHandle,current.key,ms)
+                if (fast && online && Options.on("rating")) history.success(net.networkHandle,current.key,ms)
                 val io = runCatching { IoPoint.now() }.getOrNull()
                 val defer = saving || Options.busy(context,lastIo,io)
+                // A failed 204 endpoint alone cannot invalidate a busy data path.
+                val flowing = largeTransfer(lastIo,beforeProbe) && (beforeProbe?.rx ?: 0) > (lastIo?.rx ?: 0)
                 lastIo = io
-                when (health.check(online,ms.takeUnless { defer },SystemClock.elapsedRealtime())) {
+                when (health.check(online || flowing,ms.takeUnless { defer || !fast },completed)) {
                     HealthAction.KEEP -> Unit
                     HealthAction.RECOVER -> {
                         deviceEvent("xray_health","[XRAY] Две последовательные проверки туннеля не прошли",true)
@@ -414,7 +472,7 @@ internal class DirectSession(private val service: TunVpnService) {
                         val candidate = faster(net,current,health,policy) ?: continue
                         currentCoroutineContext().ensureActive()
                         if (Options.busy(context,io,runCatching { IoPoint.now() }.getOrNull())) continue
-                        if (target.value != request || context.physical() != net || Direct.autoPolicy.value != policy ||
+                        if (!fast || target.value != request || context.physical() != net || Direct.autoPolicy.value != policy ||
                             Direct.available(Mode.AUTO).none { it.key == candidate.first.key }) continue
                         deviceEvent("xray_faster","[АВТО] Подтверждена замена: $ms → ${candidate.second.ms} мс")
                         dropReserve()
@@ -423,17 +481,16 @@ internal class DirectSession(private val service: TunVpnService) {
                         }
                         nextSwitch = SystemClock.elapsedRealtime() + AutoPolicy.COOLDOWN_MS
                         health = AutoHealth(policy,nextSwitch)
-                        nextCheck = SystemClock.elapsedRealtime() + AutoPolicy.CHECK_MS
+                        nextCheck = maxOf(earliest,SystemClock.elapsedRealtime()) + AutoPolicy.CHECK_MS
                     }
                 }
             }
             failedKey = Direct.status.value.node?.key
-            if (auto && failedKey != null) failure(net,failedKey)
+            if (fast && failedKey != null) failure(net,failedKey)
             if (!core.alive()) deviceEvent("xray_exit","[XRAY] Процесс ядра завершился",true)
             onCoreFailure()
             incident = true
-            unstable = if (SystemClock.elapsedRealtime() - started < 90_000) minOf(unstable + 1,7) else 0
-            delay(if (Recovery.level() == null) 1000L else minOf(60_000L,1000L shl maxOf(0,unstable - 1)))
+            delay(restarts.failure(SystemClock.elapsedRealtime() - started))
         }
     }
 
@@ -460,19 +517,20 @@ internal class DirectSession(private val service: TunVpnService) {
 
     @Synchronized private fun heartbeat(ms: Int?) {
         if (closed || Direct.status.value.stage != Stage.ONLINE) return
+        if (!heartbeatGate.allow(SystemClock.elapsedRealtime())) return
         if (fast) Direct.status.value = Direct.status.value.copy(delay = ms)
         val mode = if (fast) "AUTO" else "DIRECT"
         val volume = startBytes?.let { base -> runCatching { IoPoint.now().since(base) }.getOrNull() }
         val suffix = volume?.let { " · UID приложения: $it" } ?: ""
         // Coalesced as one rolling stats row; no extra traffic just for diagnostics.
         val ping = ms?.let { " · TCP $it мс" }.orEmpty()
-        com.csqtt.client.TunnelManager.updateLog("stats", "[$mode] Туннель проверен" + ping + suffix,25,
+        com.csqtt.client.TunnelManager.updateLog("session_xray_stats", "[$mode] Туннель проверен" + ping + suffix,25,
             level=com.csqtt.client.LogLevel.NET)
     }
 
     private suspend fun bringUp(request: Target, net: Network, node: Node, score: Sample?): Boolean {
         currentCoroutineContext().ensureActive()
-        val mode = if (request.auto) Mode.AUTO else Mode.MANUAL
+        val mode = if (fast) Mode.AUTO else Mode.MANUAL
         if (target.value != request || context.physical() != net ||
             Direct.available(mode).none { it.key == node.key }) return false
         show(Stage.VERIFY,node,score?.ms)
@@ -482,7 +540,7 @@ internal class DirectSession(private val service: TunVpnService) {
         if (ok && context.physical() == net) {
             synchronized(this) {
                 if (closed || target.value != request || request.version != version.get()) return false
-                if (request.auto && (Options.on("rating") || Options.on("quarantine")))
+                if (fast && (Options.on("rating") || Options.on("quarantine")))
                     history.success(net.networkHandle,node.key,score?.ms)
                 show(Stage.ONLINE,node,score?.ms)
             }
@@ -539,6 +597,6 @@ internal class DirectSession(private val service: TunVpnService) {
         reserve.shutdown()
         Direct.status.value = Status(if (failed) Stage.FAILED else Stage.OFF)
         record(Direct.status.value.stage)
-        service.stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
+        if (!service.guarding) service.stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
     }
 }

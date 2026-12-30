@@ -1,11 +1,14 @@
 package com.csqtt.client.ui.v2.screens.routing
 
 /**
- * Popular Russian services routed outside the tunnel.
- * VK packages are intentionally absent: the tunnel itself relies on VK Calls.
+ * Candidates only. The user reviews the selection before applying it.
  */
 internal object RuAppPresets {
     val packages: Set<String> = setOf(
+        "ru.ozon.bank", "com.yandex.bank", "ru.raiffeisennews", "ru.gazprombank.android.mobilebank.app",
+        "ru.sovcomcard.halva.v1", "ru.nspk.sbpay", "ru.fns.lkfl", "ru.foodfox.client",
+        "ru.yandex.yandexnavi", "ru.sbcs.store","ru.instamart", "com.logistic.sdek",
+        "com.octopod.russianpost.client.android", "ru.aliexpress.buyer", "com.alibaba.aliexpresshd",
         // Яндекс
         "ru.yandex.searchplugin",
         "ru.yandex.yandexmaps",

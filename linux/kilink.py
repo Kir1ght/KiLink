@@ -289,19 +289,91 @@ def check_network(net):
         require(isinstance(net["dns"], str) and address.is_global and not address.is_multicast and "%" not in net["dns"])
 
 
+def transport(node):
+    out = {k: v for k, v in node.items() if k != "kiTitle"}
+    if node.get("protocol") != "freedom":
+        stream = dict(out.get("streamSettings", {}))
+        stream["sockopt"] = dict(stream.get("sockopt", {}), domainStrategy="ForceIPv4")
+        out["streamSettings"] = stream
+    return out
+
+
+def dns_config(nodes, preferred=None, routes=()):
+    # Resolve only the VPN endpoint names outside the VPN. Both upstream
+    # addresses are literals: the proxied resolver cannot bootstrap itself.
+    bootstrap = set()
+    for node in nodes:
+        if not node.get("settings"):
+            continue
+        host, _ = netdelay.endpoint(node)
+        download = node.get("streamSettings", {}).get("xhttpSettings", {}).get("extra", {}).get("downloadSettings", {})
+        for value in (host, download.get("address")):
+            if value:
+                try:
+                    ipaddress.ip_address(value)
+                except ValueError:
+                    bootstrap.add("full:" + value)
+    servers = []
+    if bootstrap:
+        for address in ("1.1.1.1", "8.8.8.8"):
+            servers.append({"address": f"https+local://{address}/dns-query", "domains": sorted(bootstrap),
+                            "skipFallback": True, "finalQuery": address == "8.8.8.8"})
+    resolvers = ["1.1.1.1", "8.8.8.8"]
+    if preferred and preferred in ("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9"):
+        resolvers.insert(0, preferred)
+    secure = [f"https://{addr}/dns-query" for addr in dict.fromkeys(resolvers)]
+    # Freedom may resolve an HTTP Host/SNI again after destination override.
+    # Mirror the ordered domain policy; a failed proxy lookup must never fall
+    # through to a less specific direct suffix.
+    if any(r["outboundTag"] == "direct" and r.get("domain") for r in routes):
+        for rule in routes:
+            if not rule.get("domain") or rule["outboundTag"] == "block":
+                continue
+            group = ["tcp+local://77.88.8.8:53"] if rule["outboundTag"] == "direct" else secure
+            for url in group:
+                servers.append({"address": url, "domains": rule["domain"], "skipFallback": True,
+                                "finalQuery": url == group[-1]})
+    servers.extend(secure)
+    return {"servers": servers, "tag": "secure-dns", "queryStrategy": "UseIPv4", "disableFallbackIfMatch": True}
+
+
+def dns_outbound(routes):
+    # Reuse the ordered domain policy. A proxy exception within .ru must
+    # never fall through to a direct resolver even on a failed DoH query.
+    decisions = [{"action": "return", "qType": 28, "rCode": 0}]
+    for route in routes:
+        if "domain" in route:
+            action = {"block": "return", "direct": "direct", "proxy": "hijack"}[route["outboundTag"]]
+            decisions.append({"qType": 1, "domain": route["domain"], "action": action})
+    decisions.append({"action": "hijack", "qType": 1})
+    return {"protocol": "dns", "tag": "resolver", "settings": {
+        "rewriteAddress": "77.88.8.8", "rewritePort": 53, "rules": decisions}}
+
+
 def xray_config(node, port, password, routes=None, net=None):
     net = net or {}
     check_network(net)
     proxy = net.get("capture") == "proxy"
     routes = list(routes or [])
+    # Only the captured data plane, never the health/metrics listener.
+    # A user block also covers a DNS server's IP. Nothing else (including
+    # explicit direct CIDRs) may divert port 53 away from the tunnel.
+    dns_index = next((i for i, rule in enumerate(routes) if rule["outboundTag"] != "block"), len(routes))
+    routes[dns_index:dns_index] = [
+        {"type": "field", "inboundTag": ["desktop"], "port": "853", "outboundTag": "block"},
+        {"type": "field", "inboundTag": ["desktop"], "ip": ["::/0"], "outboundTag": "block"},
+        {"type": "field", "inboundTag": ["desktop"], "network": "udp", "port": "443", "outboundTag": "block"},
+        {"type": "field", "inboundTag": ["desktop"], "port": "53", "outboundTag": "resolver"},
+    ]
     config = {
         "log": {"loglevel": "none"},
         "inbounds": [
-            {"protocol": "tun", "settings": {"name": DEVICE, "mtu": net.get("mtu", 1280)}},
+            {"protocol": "tun", "settings": {"name": DEVICE, "mtu": min(1360, net.get("mtu", 1280))}},
             {"protocol": "socks", "listen": "127.0.0.1", "port": port,
              "settings": {"auth": "password", "accounts": [{"user": "probe", "pass": password}]}},
         ],
-        "outbounds": [{**{k: v for k, v in node.items() if k != "kiTitle"}, "tag": "proxy"}],
+        "outbounds": [dict(transport(node), tag="proxy"), dns_outbound(routes)],
+        "dns": dns_config([node], net.get("dns"), routes),
     }
     mixed = {"protocol": "mixed", "listen": "127.0.0.1",
              "port": net.get("port", 10809), "settings": {"auth": "noauth"}}
@@ -311,20 +383,19 @@ def xray_config(node, port, password, routes=None, net=None):
         config.update(stats={}, metrics={"tag": "metrics"},
                       policy={"system": {"statsInboundUplink": True, "statsInboundDownlink": True}})
         routes.insert(0, {"type": "field", "inboundTag": ["health"], "port": "8080", "outboundTag": "metrics"})
-    elif net.get("dns"):
-        host = net["dns"]
-        target = f"[{host}]:53" if ":" in host else f"{host}:53"
-        config["outbounds"].append({"tag": "resolver", "protocol": "freedom",
-                                    "settings": {"redirect": target}, "streamSettings": {"sockopt": {"dialerProxy": "proxy"}}})
-        routes.insert(0, {"type": "field", "inboundTag": ["desktop"], "port": "53", "outboundTag": "resolver"})
     if routes:
         tun = config["inbounds"][0]
         tun["tag"] = "desktop"
-        if any("domain" in rule for rule in routes):
-            tun["sniffing"] = {"enabled": True, "routeOnly": True, "destOverride": ["http", "tls", "quic"]}
+        # A destination rewrite discards the original IP. Preserve it for explicit
+        # user CIDRs, otherwise carry the sniffed domain to the exit.
+        keep_ip = any("ip" in r and r["ip"] != ["::/0"] and
+                      any(x not in routing.LAN and x != "geoip:ru" for x in r["ip"]) for r in routes)
+        tun["sniffing"] = {"enabled": True, "routeOnly": keep_ip, "destOverride": ["http", "tls"]}
         for tag, protocol in (("direct", "freedom"), ("block", "blackhole")):
             if any(rule["outboundTag"] == tag for rule in routes):
-                config["outbounds"].append({"tag": tag, "protocol": protocol, "settings": {}})
+                config["outbounds"].append({"tag": tag, "protocol": protocol,
+                    "settings": {"domainStrategy": "ForceIPv4"} if tag == "direct" else {}})
+        routes.append({"type": "field", "inboundTag": ["secure-dns"], "outboundTag": "proxy"})
         config["routing"] = {"domainStrategy": "AsIs", "rules": routes}
     if net.get("capture") == "both":
         mixed["tag"] = "local"
@@ -334,7 +405,7 @@ def xray_config(node, port, password, routes=None, net=None):
         if routes:
             config["routing"]["rules"] = [
                 dict(rule, inboundTag=["desktop", "local"])
-                if rule.get("inboundTag") == ["desktop"] and rule["outboundTag"] != "resolver" else rule
+                if rule.get("inboundTag") == ["desktop"] else rule
                 for rule in routes
             ]
     return config
@@ -392,14 +463,15 @@ def report(state, index=None, milliseconds=None, tcp=None):
             stream.write(" ".join(str(v) for v in (state, index, milliseconds, tcp) if v is not None))
 
 
-def run_xray(node, fd, account, routes, net=None, index=None, milliseconds=None, tcp=None):
+def run_xray(node, fd, account, routes, net=None, index=None, milliseconds=None, tcp=None, changed=lambda: False):
     password = secrets.token_hex(24)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     proxy = fd is None
     with child([XRAY, "run", "-format", "json", "-c", "stdin:"],
-               {} if proxy else {"XRAY_TUN_FD": str(fd)}, account, () if proxy else (fd,)) as proc:
+               {"XRAY_LOCATION_ASSET": routing.ASSETS, **({} if proxy else {"XRAY_TUN_FD": str(fd)})},
+               account, () if proxy else (fd,)) as proc:
         proc.stdin.write(json.dumps(xray_config(node, port, password, routes, net)).encode())
         proc.stdin.close()
         failures = 0
@@ -409,10 +481,14 @@ def run_xray(node, fd, account, routes, net=None, index=None, milliseconds=None,
         previous = (0, 0)
         while proc.poll() is None:
             try:
-                proc.wait(timeout=min(1, delay) if proxy else delay)
+                proc.wait(timeout=min(.25, delay))
                 break
             except subprocess.TimeoutExpired:
                 pass
+            if changed():
+                return
+            if not proxy and time.monotonic() < deadline:
+                continue
             if proxy and delay >= 1:
                 try:
                     usage = verify(port, password, "localhost", stats=True)
@@ -482,7 +558,7 @@ def vk_command(profile, name):
     return args, env, bootstrap
 
 
-def run_vk(profile, fd, account, routes):
+def run_vk(profile, fd, account, routes, changed=lambda: False):
     name = "kilink_" + secrets.token_hex(18)
     args, env, bootstrap = vk_command(profile, name)
     env["KILINK_TRAFFIC"] = routes
@@ -494,10 +570,10 @@ def run_vk(profile, fd, account, routes):
         buffer = b""
         active = None
         # A short-lived client may already have exited with an unread error in the pipe.
-        while True:
+        while not changed():
             if not active and time.monotonic() >= deadline:
                 return
-            if not select.select([proc.stdout], [], [], 2)[0]:
+            if not select.select([proc.stdout], [], [], .25)[0]:
                 continue
             chunk = os.read(proc.stdout.fileno(), 65536)
             if not chunk:
@@ -509,8 +585,9 @@ def run_vk(profile, fd, account, routes):
                 if line.startswith(b"__CSQTT_EVENT__|ERROR|") and (b"vk_auth" in line or b"vk_limit" in line):
                     report("auth")
                     # Preserve the TUN until explicit stop. Repeated attempts can lock the account.
-                    while True:
-                        signal.pause()
+                    while not changed():
+                        time.sleep(.25)
+                    return
                 if line.startswith(b"__CSQTT_EVENT__|TUN_LOST|"):
                     return
                 address = vk_address(line)
@@ -582,14 +659,15 @@ def direct_scores(nodes, pool, account):
 
 def comparison_config(nodes, ports, password):
     # Each authenticated loopback listener has exactly one exit, with no direct route.
-    config = {"log": {"loglevel": "none"}, "inbounds": [], "outbounds": [], "routing": {"rules": []}}
+    config = {"log": {"loglevel": "none"}, "inbounds": [], "outbounds": [], "routing": {"rules": []},
+              "dns": dns_config([nodes[i] for i in ports])}
     for index, port in ports.items():
         src, dst = f"in-{index}", f"out-{index}"
         config["inbounds"].append({
             "tag": src, "listen": "127.0.0.1", "port": port, "protocol": "socks",
             "settings": {"auth": "password", "accounts": [{"user": "probe", "pass": password}]},
         })
-        config["outbounds"].append({**{k: v for k, v in nodes[index].items() if k != "kiTitle"}, "tag": dst})
+        config["outbounds"].append(dict(transport(nodes[index]), tag=dst))
         config["routing"]["rules"].append({"type": "field", "inboundTag": [src], "outboundTag": dst})
     return config
 
@@ -664,53 +742,117 @@ def compare_https(nodes, pool, account, direct, fallback):
     return fallback, None
 
 
-def serve(config):
+def revision():
+    try:
+        info = os.stat(CONFIG, follow_symlinks=False)
+        return info.st_ino, info.st_mtime_ns, info.st_ctime_ns
+    except OSError:
+        return None
+
+
+def switch_interface(vk, mtu):
+    # The unreachable rule for each family stays installed even during a mode change.
+    for family in ("-4", "-6"):
+        ip(family, "route", "flush", "table", TABLE)
+        ip(family, "addr", "flush", "dev", DEVICE)
+    ip("link", "set", DEVICE, "mtu", str(min(1360, mtu)))
+    if not vk:
+        ip("addr", "add", "198.18.249.1/32", "dev", DEVICE)
+        ip("-6", "addr", "add", "fd00:249::1/128", "dev", DEVICE, "nodad")
+        for family in ("-4", "-6"):
+            ip(family, "route", "replace", "default", "dev", DEVICE, "table", TABLE)
+
+
+def serve(config, initial=None):
     account = pwd.getpwnam("kilink")
     require(0 < account.pw_uid < 1000 and account.pw_gid != 0)
+    uid = config["uid"]
+    vk = config["mode"] == "vk"
+    if not os.access(VK if vk else XRAY, os.X_OK):
+        raise SystemExit("KiLink: установите клиент VK" if vk else "KiLink: установите xray")
+    proxy = not vk and config.get("network", {}).get("capture") == "proxy"
+    interface = contextlib.nullcontext() if proxy else tunnel(uid, vk)
+    current = revision() if initial is None else initial
+
+    def changed():
+        return revision() != current
+
+    # Route ownership is outside the retry loop: no child exit, invalid revision,
+    # missing core or parse failure can unwind the caller's kill switch.
+    worker = ["/usr/bin/python", "-I", "-B", "/usr/lib/kilink/netdelay.py", "--serve", str(uid)]
+    with interface as fd, meter.account(proxy), child(worker, {}, account):
+        while True:
+            try:
+                if changed():
+                    candidate = revision()
+                    fresh = load_settings(["--reload"])
+                    require(fresh["uid"] == uid)
+                    next_vk = fresh["mode"] == "vk"
+                    next_proxy = not next_vk and fresh.get("network", {}).get("capture") == "proxy"
+                    require(proxy == next_proxy)
+                    if not proxy and next_vk != vk:
+                        switch_interface(next_vk, fresh.get("network", {}).get("mtu", 1280))
+                    vk, config, current = next_vk, fresh, candidate
+                    if changed():
+                        continue
+                run_generation(config, fd, account, changed)
+                continue
+            except SystemExit as error:
+                if not isinstance(error.code, str):
+                    raise
+            except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, subprocess.SubprocessError):
+                pass
+            report("retry")
+            time.sleep(1)
+
+
+def run_generation(config, fd, account, changed):
     mode = config["mode"]
     vk = dict(config.get("vk") or {}) if mode == "vk" else {}
     if mode == "vk" and not vk.get("hashes") and not vk.get("token"):
         vk["token"] = config["vk_account"]["token"]
-    if not os.access(VK if mode == "vk" else XRAY, os.X_OK):
-        raise SystemExit("KiLink: установите клиент VK" if mode == "vk" else "KiLink: установите xray")
+    require(os.access(VK if mode == "vk" else XRAY, os.X_OK))
     index = config.get("selected", 0)
     policy = routing.policy(config.get("routing", {}))
     routes = routing.vk_policy(policy) if mode == "vk" else routing.xray_rules(policy)
     backoff = 1
     failed = []
-    report("starting")
     net = config.get("network", {}) if mode != "vk" else {}
-    proxy = net.get("capture") == "proxy"
-    interface = contextlib.nullcontext() if proxy else tunnel(config["uid"], mode == "vk")
-    with interface as fd, meter.account(proxy):
-        if not proxy and net.get("mtu", 1280) != 1280:
-            ip("link", "set", DEVICE, "mtu", str(net["mtu"]))
-        while True:
-            started = time.monotonic()
-            try:
-                if mode == "vk":
-                    run_vk(vk, fd, account, routes)
-                else:
-                    ms = tcp = None
-                    if mode == "auto":
-                        pool = candidates(config, failed)
-                        index = pool[0]
-                        if len(pool) > 1:
-                            report("selecting")
-                            index, ms, tcp = fastest(config["nodes"], pool, account)
-                    report("starting", index, ms, tcp)
-                    run_xray(config["nodes"][index], fd, account, routes, net, index, ms, tcp)
-            except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
-                pass
-            report("retry")
-            if time.monotonic() - started > 90:
-                backoff = 1
-                failed.clear()
-            if mode == "auto":
-                failed.append(index)
-            print(f"{mode}: повторное подключение через {backoff} с", flush=True)
-            time.sleep(backoff)
-            backoff = min(60, 2 * backoff)
+    if fd is not None:
+        ip("link", "set", DEVICE, "mtu", str(min(1360, net.get("mtu", 1280))))
+    while not changed():
+        report("starting")
+        started = time.monotonic()
+        try:
+            if mode == "vk":
+                run_vk(vk, fd, account, routes, changed)
+            else:
+                ms = tcp = None
+                if mode == "auto":
+                    pool = candidates(config, failed)
+                    index = pool[0]
+                    if len(pool) > 1:
+                        report("selecting")
+                        index, ms, tcp = fastest(config["nodes"], pool, account)
+                if changed():
+                    return
+                report("starting", index, ms, tcp)
+                run_xray(config["nodes"][index], fd, account, routes, net, index, ms, tcp, changed)
+        except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+            pass
+        if changed():
+            return
+        report("retry")
+        if time.monotonic() - started > 90:
+            backoff = 1
+            failed.clear()
+        if mode == "auto":
+            failed.append(index)
+        for _ in range(4 * backoff):
+            if changed():
+                return
+            time.sleep(.25)
+        backoff = min(60, 2 * backoff)
 
 
 def stop(*_):
@@ -825,6 +967,7 @@ def main(args):
     if os.geteuid() != 0:
         command = "sudo systemctl start kilink" if args == ["--serve"] else f"sudo kilink {args[0]}"
         raise SystemExit(f"KiLink: нужны права администратора. Команда: {command}")
+    initial = revision() if args == ["--serve"] else None
     try:
         settings = load_settings(args)
     except SystemExit as error:
@@ -840,7 +983,7 @@ def main(args):
         print(f"KiLink: режим {settings['mode']}, структура проверена без подключения.")
     elif args == ["--serve"]:
         try:
-            serve(settings)
+            serve(settings, initial)
         except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError) as exc:
             raise SystemExit(f"KiLink: {type(exc).__name__}. Проверьте службу, права и маршруты.") from None
         finally:

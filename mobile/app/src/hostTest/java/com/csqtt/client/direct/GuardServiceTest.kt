@@ -5,6 +5,8 @@ import com.csqtt.client.ui.v2.design.Appearance
 import android.app.Application
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import com.csqtt.client.CsqttApplication
@@ -66,6 +68,97 @@ class GuardServiceTest {
         }
     }
 
+    // Framework verifyApp calls the package manager Binder missing on the JVM.
+    // Use the fixture package manager but retain Builder's actual allow/deny logic.
+    @org.robolectric.annotation.Implements(android.net.VpnService.Builder::class)
+    class FixturePackages {
+        @org.robolectric.annotation.Implementation
+        fun verifyApp(name: String) {
+            InstrumentationRegistry.getInstrumentation().targetContext.packageManager.getApplicationInfo(name,0)
+        }
+    }
+
+    @Config(shadows = [FixturePackages::class])
+    @Test fun onlyExplicitUidExclusionsSurviveLegacyMigration() = kotlinx.coroutines.runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val packages = setOf("ru.aliexpress.buyer","com.alibaba.aliexpresshd","com.wildberries.ru","ru.ozon.app.android")
+        val pm = shadowOf(ctx.packageManager)
+        fun install(name: String, id: Int) {
+            pm.installPackage(PackageInfo().apply {
+                packageName = name
+                applicationInfo = ApplicationInfo().apply { packageName = name; uid = id }
+            })
+        }
+        val saved = TrafficProfile.read(ctx)
+        val strict = Direct.strict.value
+        val shops = TrafficProfile(RuleMode.SIMPLE,ru = true,ruApps = packages)
+        try {
+            Direct.strict.value = false
+            shops.save(ctx)
+            assertEquals(shops,TrafficProfile.read(ctx))
+            assertEquals(AppSelection(),AppSelection.xray(ctx))
+            packages.forEachIndexed { index, name -> install(name,21000 + index) }
+            install("example.other",22000)
+            val custom = shops.copy(ruApps = setOf("example.other","example.missing"))
+            custom.save(ctx)
+            assertEquals(custom,TrafficProfile.read(ctx))
+            assertEquals(setOf("example.other"), AppSelection.xray(ctx).installed)
+            assertEquals(false to setOf("example.other"), AppSelection.vkPackages(ctx,custom,null))
+            val controller = Robolectric.buildService(TunVpnService::class.java).create()
+            try {
+                // Inspect the Android 36 builder before establish; never touch a real VPN.
+                val builder = controller.get().Builder()
+                AppSelection.xray(ctx).filter(builder,ctx.packageName)
+                val config = builder.javaClass.getDeclaredField("mConfig").apply { isAccessible = true }.get(builder)
+                val excluded = config.javaClass.getField("disallowedApplications").get(config) as List<*>
+                assertEquals(setOf("example.other",ctx.packageName),excluded.toSet())
+                assertNull(config.javaClass.getField("allowedApplications").get(config))
+            } finally { controller.destroy() }
+            shops.save(ctx)
+            assertEquals(AppSelection(installed = packages),AppSelection.xray(ctx))
+            assertEquals(false to packages,AppSelection.vkPackages(ctx,shops,null))
+            val server = com.csqtt.client.ServerRoutingRule(false,listOf("server.example"), emptyList(),false)
+            assertEquals(false to setOf("server.example"),AppSelection.vkPackages(ctx,shops,server))
+            Direct.strict.value = true
+            assertEquals(AppSelection(),AppSelection.xray(ctx))
+            assertNull(sessionRoutes(ctx,hasTun = true))
+            Direct.strict.value = false
+            install("example.shared",21000)
+            assertEquals(packages - "ru.aliexpress.buyer",AppSelection.xray(ctx).installed)
+            val old = shops.copy(ruApps = emptySet()).writeTo(org.json.JSONObject()).put("marketplaces",true)
+            val migrated = TrafficProfile.from(RuleMode.SIMPLE,old)
+            migrated.save(ctx)
+            assertEquals(AppSelection(),AppSelection.xray(ctx))
+            assertFalse(migrated.writeTo(org.json.JSONObject()).has("marketplaces"))
+        } finally {
+            Direct.strict.value = strict
+            saved.save(ctx)
+        }
+    }
+
+    @Test fun aliDomainsBelongToRuAndManualRulesWin() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val rules = RuRouting(proxy = "private.ru\n2.56.24.2\nlogin.aliexpress.com",direct = "extra.example\ngoogle.ru",block = "deny.ru")
+        val shops = TrafficProfile(RuleMode.SIMPLE,ru = true,rules = rules)
+        assertEquals(shops, TrafficProfile.from(RuleMode.SIMPLE,shops.writeTo(org.json.JSONObject())))
+        assertEquals(rules,RuRouting.importDocument(shops.rules.portable().toString()))
+        assertFalse(shops.rules.portable().has("marketplaces"))
+        val vk = org.json.JSONObject(shops.json())
+        assertTrue(vk.getJSONArray("direct").toString().contains("geosite:category-ru"))
+        assertTrue(vk.getJSONArray("proxy").toString().contains("domain:login.aliexpress.com"))
+        assertTrue(vk.getBoolean("proxy_dns"))
+        val routes = requireNotNull(shops.xrayRules(ctx,false))
+        val hosts = ctx.assets.open("geosite/category-ru.txt").bufferedReader().use { it.readLines().toSet() }
+        assertTrue(listOf("aliexpress.ru","aliexpress.com","aliexpress-media.com","alicdn.com","aliimg.com","mmstat.com")
+            .all { "domain:$it" in hosts })
+        assertTrue(routes.getJSONObject(2).getJSONArray("domain").toString().contains("domain:login.aliexpress.com"))
+        System.getenv("KILINK_TRAFFIC_QA")?.let {
+            java.io.File(it).mkdirs()
+            val node = DirectImport.parse("trojan://test@server.example:443").nodes.single()
+            java.io.File(it,"shops.json").writeText(xrayConfig(node,"192.0.2.1",ProbeLogin(30001,"fixture"),routes = routes))
+        }
+    }
+
     @Test fun manualRulesStayInTheirOwnModeAndStrictKeepsBlocks() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val manual = ManualRoutes("deny.ru", "deny.ru\nprivate.ru\n2.56.24.2", "private.ru\nvk.com\n2.56.24.0/22")
@@ -73,7 +166,19 @@ class GuardServiceTest {
         assertEquals(normal,TrafficProfile.from(RuleMode.CLASSIC,normal.writeTo(org.json.JSONObject())))
         val node = DirectImport.parse("trojan://test@server.example:443").nodes.single()
         val login = ProbeLogin(30001,"fixture")
-        fun config(strict: Boolean) = xrayConfig(node,"192.0.2.1",login,routes = normal.xrayRules(ctx,strict))
+        fun config(strict: Boolean): String {
+            val previous = TrafficProfile.read(ctx)
+            val wasStrict = Direct.strict.value
+            try {
+                normal.save(ctx)
+                Direct.strict.value = strict
+                assertNull(sessionRoutes(ctx,hasTun = false))
+                return xrayConfig(node,"192.0.2.1",login,routes = sessionRoutes(ctx,hasTun = true))
+            } finally {
+                Direct.strict.value = wasStrict
+                previous.save(ctx)
+            }
+        }
         val routes = requireNotNull(normal.xrayRules(ctx,false))
         assertEquals(listOf("block","proxy","proxy","proxy","direct","direct"),
             (0 until routes.length()).map { routes.getJSONObject(it).getString("outboundTag") })
@@ -97,7 +202,7 @@ class GuardServiceTest {
 
     @Test fun ruRoutingIsPortableAndStrictHasNoDirectPath() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val rules = RuRouting(proxy = "private.ru\n2.56.24.2",direct = "пример.рф\nextra.example\n2001:db8::/32")
+        val rules = RuRouting(proxy = "private.ru\n2.56.24.2",direct = "пример.рф\nextra.example\n2001:db8::/32",block = "deny.ru")
         val policy = TrafficProfile(RuleMode.SIMPLE,ru = true,rules = rules)
         val previous = TrafficProfile.read(ctx)
         try {
@@ -106,19 +211,21 @@ class GuardServiceTest {
             assertEquals(rules,RuRouting.parse(rules.portable()))
             assertTrue(policy.json().contains("geoip:ru"))
             assertFalse(policy.json().contains("2001:db8"))
-            assertNull(policy.xrayRules(ctx,true))
+            assertEquals("block",policy.xrayRules(ctx,true)!!.getJSONObject(0).getString("outboundTag"))
             assertNull(policy.copy(mode = RuleMode.CLASSIC).xrayRules(ctx,false))
             assertEquals(AppSelection(),kotlinx.coroutines.runBlocking { AppSelection.xray(ctx) })
             val routes = requireNotNull(policy.xrayRules(ctx,false))
-            assertEquals(5,routes.length())
-            assertEquals("53",routes.getJSONObject(0).getString("port"))
-            for (i in 0..4) {
-                val row = routes.getJSONObject(i)
-                assertEquals(if (i<3) "proxy" else "direct",row.getString("outboundTag"))
-                assertEquals("apps",row.getJSONArray("inboundTag").getString(0))
-            }
-            assertTrue(routes.getJSONObject(3).getJSONArray("domain").length() > 2400)
-            assertTrue(routes.getJSONObject(4).getJSONArray("ip").length() > 10800)
+            assertEquals(9,routes.length())
+            assertEquals("53",routes.getJSONObject(1).getString("port"))
+            assertEquals(listOf("block","proxy","proxy","proxy","direct","direct","proxy","direct","direct"),
+                (0 until routes.length()).map { routes.getJSONObject(it).getString("outboundTag") })
+            assertTrue(routes.getJSONObject(6).getJSONArray("domain").toString().contains("geosite:google"))
+            assertTrue(routes.getJSONObject(7).getJSONArray("domain").toString().contains("geosite:category-ru"))
+            assertTrue(routes.getJSONObject(8).getJSONArray("ip").toString().contains("geoip:ru"))
+            assertTrue(routes.toString().length < 4096)
+            val force = ctx.assets.open("geosite/force-vpn-domains.txt").bufferedReader().use { it.readLines().toSet() }
+            for (host in listOf("google.ru","www.google.ru","maps.google.ru","youtube.ru","instagram.ru","openai.ru","rutracker.ru"))
+                assertTrue(force.any { ("." + host).endsWith("." + it.substringAfter(':')) })
             val node = DirectImport.parse("trojan://test@server.example:443").nodes.single()
             val login = ProbeLogin(30001,"fixture")
             val config = xrayConfig(node,"192.0.2.1",login,routes = routes)
@@ -135,9 +242,11 @@ class GuardServiceTest {
         for (invalid in listOf("https://a.ru","a..ru","192.0.2.1/24","2001:db8::1/32","300.0.0.1","*.ru","a.ru\n".repeat(4096))) {
             assertThrows(IllegalArgumentException::class.java) { RuRouting(direct = invalid).checked() }
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            RuRouting.parse(RuRouting().portable().put("server","unexpected"))
-        }
+        assertEquals(RuRouting(),RuRouting.parse(RuRouting().portable().put("server","unexpected")))
+        val old = RuRouting().portable().apply { remove("block") }
+        assertEquals("",RuRouting.importDocument(old.toString()).block)
+        val duplicate = RuRouting(block=" GOOGLE.RU \n google.ru ")
+        assertEquals(1,org.json.JSONObject(duplicate.vk()).getJSONArray("block").length())
         assertFalse(RuRouting(ip = false).vk().contains("geoip:ru"))
     }
 
@@ -197,18 +306,60 @@ class GuardServiceTest {
         assertFalse(options.has("active"))
     }
 
+    @Test fun supersededStopCannotKillNewSession() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val first = SessionSwitch.stopCommand(ctx)
+        val current = SessionSwitch.stopCommand(ctx)
+        assertFalse(SessionSwitch.acceptStop(ctx,first))
+        assertTrue(SessionSwitch.acceptStop(ctx,current))
+    }
+
+    @Test fun directAndAutoGuardDnsBeforeBypassAndNeverBlockTcp443() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val policy = TrafficProfile(RuleMode.SIMPLE,ru=true,rules=RuRouting(proxy="login.aliexpress.com"))
+        val node = DirectImport.parse("trojan://test@server.example:443").nodes.single()
+        val login = ProbeLogin(30001,"fixture")
+        val cfg = org.json.JSONObject(xrayConfig(node,"192.0.2.1",login,mtu=1500,
+            routes=policy.xrayRules(ctx,false),resolvers=listOf("192.168.1.1")))
+        val app = cfg.getJSONArray("inbounds").getJSONObject(0)
+        assertEquals(1360,app.getJSONObject("settings").getInt("mtu"))
+        assertFalse(app.getJSONObject("sniffing").getBoolean("routeOnly"))
+        val rules = cfg.getJSONObject("routing").getJSONArray("rules").let { rs ->
+            (0 until rs.length()).map(rs::getJSONObject)
+        }
+        val quic = rules.single { it.optString("port") == "443" }
+        assertEquals("udp",quic.getString("network"))
+        assertEquals("block",quic.getString("outboundTag"))
+        val dns = rules.single { it.optString("port") == "53" }
+        assertEquals("resolver",dns.getString("outboundTag"))
+        assertTrue(rules.indexOf(dns) < rules.indexOfFirst { it.getString("outboundTag") == "direct" })
+        assertEquals("UseIPv4",cfg.getJSONObject("dns").getString("queryStrategy"))
+        assertFalse(cfg.toString().contains("192.168.1.1"))
+        val resolver = cfg.getJSONArray("outbounds").getJSONObject(1).getJSONObject("settings")
+        assertEquals("77.88.8.8",resolver.getString("rewriteAddress"))
+        val decisions = resolver.getJSONArray("rules")
+        assertEquals(28,decisions.getJSONObject(0).getInt("qType"))
+        assertEquals("hijack",decisions.getJSONObject(1).getString("action"))
+        assertTrue(decisions.getJSONObject(1).getJSONArray("domain").toString().contains("login.aliexpress.com"))
+        assertEquals("direct",decisions.getJSONObject(decisions.length()-2).getString("action"))
+        val answers = BootstrapDns.answers("""{"Status":0,"Answer":[{"type":1,"data":"127.0.0.1"},
+            {"type":1,"data":"192.168.1.1"},{"type":28,"data":"::1"},{"type":1,"data":"edge.example"},
+            {"type":1,"data":"8.8.8.8"}]}""")
+        assertEquals(listOf("8.8.8.8"),answers.map { it.hostAddress })
+    }
+
     @Test fun updateRequiresOfficialUrlAndDigest() {
-        val name = "KiLink-2.5.4-254-arm64-RELEASE.apk"
+        val name = "KiLink-2.5.6-256-arm64-RELEASE.apk"
         val item = org.json.JSONObject().put("name",name).put("size",40_000_000)
             .put("digest","sha256:" + "f".repeat(64))
-            .put("browser_download_url","https://github.com/Kir1ght/KiLink/releases/download/v2.5.4/$name")
-        val data = org.json.JSONObject().put("tag_name","v2.5.4").put("draft",false)
+            .put("browser_download_url","https://github.com/Kir1ght/KiLink/releases/download/v2.5.6/$name")
+        val data = org.json.JSONObject().put("tag_name","v2.5.6").put("draft",false)
             .put("prerelease",false).put("assets",org.json.JSONArray().put(item))
-        assertEquals(254,releaseFrom(data).code)
+        assertEquals(256,releaseFrom(data).code)
         val url = item.getString("browser_download_url")
-        data.put("tag_name","arch-2.5.4-1")
+        data.put("tag_name","arch-2.5.6-1")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
-        data.put("tag_name","v2.5.4")
+        data.put("tag_name","v2.5.6")
         item.put("browser_download_url","https://example.org/$name")
         assertThrows(IllegalArgumentException::class.java) { releaseFrom(data) }
         item.put("browser_download_url",url).put("digest","invalid")
@@ -271,6 +422,71 @@ class GuardServiceTest {
         assertFalse(ManualStop.blocked(app,46L))
         ManualStop.clear()
         assertFalse(ManualStop.blocked(app,45L))
+    }
+
+    @Test fun routingSnapshotUsesListsAndSwitchesFromTheSameRevision() = kotlinx.coroutines.runBlocking {
+        val store = com.csqtt.client.SettingsStore(app)
+        val oldDomains = Triple(store.directDomainsBlack.first(),store.directDomainsWhite.first(),store.domainIsWhitelist.first())
+        val oldIps = Triple(store.directIpsBlack.first(),store.directIpsWhite.first(),store.ipIsWhitelist.first())
+        val oldTemplate = store.templateDomainsEnabled.first()
+        try {
+            for (only in listOf(false,true,false)) {
+                store.saveRoutingDraft(null,Triple("black.ru","white.ru",only),true,
+                    Triple("192.0.2.1","192.0.2.2",only))
+                val snapshot = store.routingSnapshot.first()
+                assertEquals(only,snapshot.isWhitelist)
+                assertEquals(only,snapshot.ipIsWhitelist)
+                assertEquals(!only,snapshot.templateDomains)
+                assertEquals(if (only) "white.ru" else "black.ru",snapshot.directDomains)
+                assertEquals(if (only) "192.0.2.2" else "192.0.2.1",snapshot.directIps)
+            }
+        } finally { store.saveRoutingDraft(null,oldDomains,oldTemplate,oldIps) }
+    }
+
+    @Test fun controllerCleanupDoesNotReleaseVkAfterFailedGuardReplacement() {
+        val controller = Robolectric.buildService(TunVpnService::class.java).create()
+        val service = controller.get()
+        val (read,write) = ParcelFileDescriptor.createPipe()
+        val mutex = TunVpnService::class.java.getDeclaredField("vpnMutex").apply {
+            isAccessible = true
+        }.get(service) as kotlinx.coroutines.sync.Mutex
+        try {
+            TunVpnService::class.java.getDeclaredField("vpnInterface").apply {
+                isAccessible = true
+            }.set(service,read)
+            assertTrue(mutex.tryLock())
+            try {
+                service.onStartCommand(Intent().setAction("HOLD"),0,1)
+            } finally { mutex.unlock() }
+            assertTrue(SessionSwitch.blocking.value)
+            service.onStartCommand(Intent().setAction("STOP"),0,2)
+            assertTrue(read.fileDescriptor.valid() && !service.vkReleased)
+            service.onStartCommand(Intent().setAction(Direct.STOP),0,3)
+            assertFalse(SessionSwitch.blocking.value)
+        } finally {
+            controller.destroy()
+            assertFalse(read.fileDescriptor.valid())
+            write.close()
+        }
+    }
+
+    @Test fun manualStopAlsoReleasesTheTransitionGuard() {
+        val controller = Robolectric.buildService(TunVpnService::class.java).create()
+        val service = controller.get()
+        val (read,write) = ParcelFileDescriptor.createPipe()
+        try {
+            TunVpnService::class.java.getDeclaredField("guard").apply { isAccessible = true }.set(service,read)
+            SessionSwitch.blocking.value = true
+            service.onStartCommand(null,0,1)
+            assertTrue(service.guarding && read.fileDescriptor.valid())
+            service.onStartCommand(Intent().setAction(Direct.STOP),0,2)
+            assertFalse(service.guarding || SessionSwitch.blocking.value || read.fileDescriptor.valid())
+        } finally {
+            service.releaseGuard()
+            read.close()
+            write.close()
+            controller.destroy()
+        }
     }
 
     @Test fun failureKeepsDescriptorAndNotificationStopReleasesIt() {

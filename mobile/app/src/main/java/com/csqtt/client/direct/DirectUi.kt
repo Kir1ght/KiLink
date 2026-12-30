@@ -76,6 +76,11 @@ internal fun ModeBar() {
     }
     val pending by SessionSwitch.pending.collectAsState()
     val message by SessionSwitch.notice.collectAsState()
+    val blocking by SessionSwitch.blocking.collectAsState()
+    if (blocking) {
+        Details("Защита активна. До подключения интернет заблокирован.")
+        Button(onClick = { SessionSwitch.cancelOrStop(context) }) { Text(label(R.string.dx_stop)) }
+    }
     val gapTarget by SessionSwitch.askConsent.collectAsState()
     if (pending != null) {
         TextButton(onClick = { SessionSwitch.cancelOrStop(context) }) {
@@ -94,7 +99,7 @@ internal fun ModeBar() {
     }
     if (message.isNotBlank()) Details(message)
     gapTarget?.let { target ->
-        Confirmation("Разрешить смену VPN?", "При переходах между VK и Xray старый VPN закроется до проверки нового. Трафик может идти напрямую, в том числе при отказе запуска. Разрешить такие переходы в дальнейшем?",
+        Confirmation("Разрешить смену VPN?", "Между VK и Xray KiLink временно блокирует трафик. При сбое блокировка останется до подключения или ручного отключения. Разрешить такие переходы в дальнейшем?",
             R.string.kl_allow,{ SessionSwitch.askConsent.value = null }) {
             Direct.consent()
             SessionSwitch.request(context,target)

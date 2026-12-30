@@ -104,8 +104,19 @@ class ServiceOptionsTests(unittest.TestCase):
 
     def test_dns_redirect_goes_through_node(self):
         cfg = kilink.xray_config(profiles.parse_node(LINK), 1212, "test", net={"dns": "1.1.1.1"})
-        self.assertEqual(cfg["routing"]["rules"][0]["port"], "53")
-        self.assertEqual(cfg["outbounds"][1]["streamSettings"]["sockopt"]["dialerProxy"], "proxy")
+        dns = next(rule for rule in cfg["routing"]["rules"] if rule.get("port") == "53")
+        self.assertEqual(dns["outboundTag"], "resolver")
+        self.assertEqual(cfg["outbounds"][1]["protocol"], "dns")
+        self.assertEqual(cfg["dns"]["queryStrategy"], "UseIPv4")
+        self.assertIn("https://1.1.1.1/dns-query", cfg["dns"]["servers"])
+        self.assertTrue(any(r["inboundTag"] == ["secure-dns"] and r["outboundTag"] == "proxy"
+                            for r in cfg["routing"]["rules"]))
+        self.assertTrue(any(r.get("network") == "udp" and r["port"] == "443" and r["outboundTag"] == "block"
+                            for r in cfg["routing"]["rules"]))
+        self.assertFalse(cfg["inbounds"][0]["sniffing"]["routeOnly"])
+        self.assertEqual(cfg["inbounds"][0]["settings"]["mtu"], 1280)
+        old = kilink.xray_config(profiles.parse_node(LINK), 1212, "test", net={"mtu": 1500})
+        self.assertEqual(old["inbounds"][0]["settings"]["mtu"], 1360)
 
     def test_counters_across_core_restart(self):
         with tempfile.TemporaryDirectory() as folder, patch("meter.PROXY", Path(folder, "proxy")), \

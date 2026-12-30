@@ -25,11 +25,11 @@ internal fun LinkOptionsPanel() {
     Column {
         Text("DNS: ${preset ?: dns.ifEmpty { "По умолчанию" }}")
         Text("MTU: " + when (mtu) {
-            "" -> "По умолчанию"
+            "" -> "1280 (по умолчанию)"
             LinkOptions.ADAPTIVE -> "По сети"
             else -> mtu
         })
-        Text("Новые адреса DNS применятся при следующем подключении VPN.",
+        Text("Xray: DNS через DoH у выбранного провайдера из списка. Для прямых доменов — 77.88.8.8. Произвольные IP применяются в VK, для Xray используются Cloudflare и Google.",
             style = MaterialTheme.typography.bodySmall)
         if (locked) {
             Text("Для изменения настроек отключите туннель.", style = MaterialTheme.typography.bodySmall)
@@ -58,7 +58,7 @@ internal fun LinkOptionsPanel() {
         if (dnsChoice == "custom") {
             OutlinedTextField(custom, { custom = it }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Один или два IPv4 через запятую") }, isError = invalidDns,
-                placeholder = { Text("192.168.1.1, 9.9.9.9") })
+                placeholder = { Text("1.1.1.1, 9.9.9.9") })
         }
         Text("MTU", style = MaterialTheme.typography.titleSmall)
         Column(Modifier.selectableGroup()) {
@@ -71,7 +71,7 @@ internal fun LinkOptionsPanel() {
         if (mtuChoice == "manual") {
             OutlinedTextField(manual, { manual = it }, Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                label = { Text("MTU: 1280–1500") }, isError = invalidMtu,
+                label = { Text("MTU: 1280–1360") }, isError = invalidMtu,
                 supportingText = { Text("Не выше стандартного MTU режима.") })
         } else if (mtuChoice == LinkOptions.ADAPTIVE) {
             Text("Если MTU сети неизвестен, останется стандартное значение.",

@@ -270,15 +270,7 @@ class TunnelService : Service() {
                             return@launch
                         }
 
-                        val domainWhite = store.domainIsWhitelist.first()
-                        val domainList = if (domainWhite) store.directDomainsWhite.first() else store.directDomainsBlack.first()
-                        val ipWhite = store.ipIsWhitelist.first()
-                        val ipList = if (ipWhite) store.directIpsWhite.first() else store.directIpsBlack.first()
-                        val hasDomains = if (domainWhite) domainList.isNotBlank() else (domainList.isNotBlank() || store.templateDomainsEnabled.first() || store.excludeRuZonesEnabled.first())
-                        val effectiveDomainEnabled = hasDomains   // the list is the switch, same as IP
-                        val hasIps = ipList.isNotBlank()
-                        val effectiveIpEnabled = hasIps   // the list is the switch (TunVpnService)
-
+                        val rules = store.routingSnapshot.first()
                         val params = TunnelParams(
                             peer = intent.getStringExtra("peer") ?: "",
                             vkHashes = resolvedHashes.value,
@@ -306,15 +298,7 @@ class TunnelService : Service() {
                             allowHashRedistribution = resolvedHashes.allowWorkerRedistribution,
                             vkHashMode = resolvedHashes.mode,
                             vkAccessToken = resolvedHashes.accessToken,
-                            domainRoutingEnabled = effectiveDomainEnabled,
-                            domainIsWhitelist = domainWhite,
-                            excludeRuZones = if (domainWhite) false else store.excludeRuZonesEnabled.first(),
-                            templateDomains = if (domainWhite) false else store.templateDomainsEnabled.first(),
-                            directDomains = domainList,
-                            ipRoutingEnabled = effectiveIpEnabled,
-                            ipIsWhitelist = ipWhite,
-                            directIps = ipList,
-                        )
+                        ).withRouting(rules)
                         launch(Dispatchers.Main) {
                             if (isCurrentStart(requestGeneration)) startTunnel(params)
                         }
@@ -338,6 +322,7 @@ class TunnelService : Service() {
             "INTERNAL_STOP" -> stopTunnel(finishVkCalls = true)
             "STOP", "DISCONNECT" -> {
                 SessionSwitch.stop(this)
+                TunVpnService.instance?.releaseGuard()
                 stopTunnel(finishVkCalls = true)
             }
             CsqttConstants.General.ACTION_RESTART_WHEN_VK_REACHABLE -> ensureRecovery(refresh = true)
@@ -518,12 +503,7 @@ class TunnelService : Service() {
                         tokenFromLink = source.tokenFromLink,
                     )
                 }
-                val domainWhite = store.domainIsWhitelist.first()
-                val domainList = if (domainWhite) store.directDomainsWhite.first() else store.directDomainsBlack.first()
-                val ipWhite = store.ipIsWhitelist.first()
-                val ipList = if (ipWhite) store.directIpsWhite.first() else store.directIpsBlack.first()
-                val ipRouting = ipList.isNotBlank()   // the list is the switch (TunVpnService)
-
+                val rules = store.routingSnapshot.first()
                 val params = TunnelParams(
                     peer = source.peer,
                     vkHashes = restoredHashes?.value ?: "",
@@ -546,17 +526,7 @@ class TunnelService : Service() {
                     allowHashRedistribution = restoredHashes?.allowWorkerRedistribution == true,
                     vkHashMode = restoredHashes?.mode ?: CsqttConstants.VkAutoHash.MODE_MANUAL,
                     vkAccessToken = restoredHashes?.accessToken.orEmpty(),
-                    domainRoutingEnabled = domainList.isNotBlank() ||
-                        (!domainWhite && store.templateDomainsEnabled.first()) ||
-                        (!domainWhite && store.excludeRuZonesEnabled.first()),
-                    domainIsWhitelist = domainWhite,
-                    excludeRuZones = if (domainWhite) false else store.excludeRuZonesEnabled.first(),
-                    templateDomains = if (domainWhite) false else store.templateDomainsEnabled.first(),
-                    directDomains = domainList,
-                    ipRoutingEnabled = ipRouting,
-                    ipIsWhitelist = ipWhite,
-                    directIps = ipList,
-                )
+                ).withRouting(rules)
                 if (
                     params.peer.isNotEmpty() &&
                     (
@@ -683,7 +653,7 @@ class TunnelService : Service() {
                     else -> ResolvedVkHashes(source.hashes, false)
                 } ?: return@launch
                 if (resolved.value.isBlank() && resolved.mode != CsqttConstants.VkAutoHash.MODE_AUTO_JS) {
-                    launch(Dispatchers.Main) { if (current()) TunnelManager.stop() }
+                    launch(Dispatchers.Main) { if (current()) TunnelManager.stop(holdVpn = true) }
                     return@launch
                 }
                 val nextGeneration = store.reserveConnectionGeneration(
@@ -1087,56 +1057,10 @@ class TunnelService : Service() {
         domainRoutingSettingsJob?.cancel()
         domainRoutingSettingsJob = serviceScope.launch {
             val store = SettingsStore(applicationContext)
-            // UPDATE_DOMAINS replaces the whole Rust config. Sending only domain fields used to
-            // reset IP routing on every domain change, and the legacy `directDomains` alias is
-            // always the black list, so a whitelist was pushed back as a blacklist.
-            val domainsFlow = combine(
-                store.excludeRuZonesEnabled,
-                store.templateDomainsEnabled,
-                store.domainIsWhitelist,
-                store.directDomainsBlack,
-                store.directDomainsWhite,
-            ) { excludeRu, template, domainWhite, blackDomains, whiteDomains ->
-                DomainPrefs(excludeRu, template, domainWhite, blackDomains, whiteDomains)
-            }
-            val ipsFlow = combine(
-                store.ipIsWhitelist,
-                store.directIpsBlack,
-                store.directIpsWhite,
-            ) { ipWhite, blackIps, whiteIps ->
-                IpPrefs(ipWhite, blackIps, whiteIps)
-            }
-            var previousRoutes: Set<String>? = null
-            var rebuild: Job? = null
-            combine(domainsFlow, ipsFlow) { domains, ips ->
-                buildDomainRoutingUpdate(domains, ips)
-            }.distinctUntilChanged().collect { update ->
-                val routes = update.excludedRoutes()
-                val changed = previousRoutes != null && previousRoutes != routes
-                previousRoutes = routes
-                if (TunnelManager.running.value && !TunnelManager.serverRoutingActive.value) {
-                    if (com.csqtt.client.direct.TrafficProfile.read(applicationContext).enabled) return@collect
-                    TunnelManager.updateDomainRouting(
-                        enabled = update.enabled,
-                        excludeRuZones = update.excludeRuZones,
-                        templateDomains = update.templateDomains,
-                        directDomains = update.directDomains,
-                        isWhitelist = update.isWhitelist,
-                        ipRoutingEnabled = update.ipRoutingEnabled,
-                        ipIsWhitelist = update.ipIsWhitelist,
-                        directIps = update.directIps,
-                    )
-                    // Both the settings editor and imports can change OS-level exclusions.
-                    // Coalesce writes to mode + lists, and never revive an obsolete session.
-                    if (changed) {
-                        rebuild?.cancel()
-                        val generation = startGeneration
-                        rebuild = launch {
-                            delay(200)
-                            if (isCurrentStart(generation) && TunnelManager.vpnReady.value &&
-                                !TunnelManager.serverRoutingActive.value) TunnelManager.reloadVpn()
-                        }
-                    }
+            store.routingSnapshot.collect { update ->
+                if (TunnelManager.running.value && !TunnelManager.serverRoutingActive.value &&
+                    !com.csqtt.client.direct.TrafficProfile.read(applicationContext).enabled) {
+                    TunnelManager.applyLocalRouting(update)
                 }
             }
         }
@@ -1563,6 +1487,17 @@ internal data class DomainRoutingUpdate(
     fun excludedRoutes(): Set<String> = if (ipIsWhitelist || !ipRoutingEnabled) emptySet()
         else directIps.split(',', ' ', '\t', '\n', '\r').filter(String::isNotBlank).toSet()
 }
+
+internal fun TunnelParams.withRouting(rules: DomainRoutingUpdate) = copy(
+    domainRoutingEnabled = rules.enabled,
+    domainIsWhitelist = rules.isWhitelist,
+    excludeRuZones = rules.excludeRuZones,
+    templateDomains = rules.templateDomains,
+    directDomains = rules.directDomains,
+    ipRoutingEnabled = rules.ipRoutingEnabled,
+    ipIsWhitelist = rules.ipIsWhitelist,
+    directIps = rules.directIps,
+)
 
 /** Maps the stored routing block to one complete UPDATE_DOMAINS payload (Rust replaces the config). */
 internal fun buildDomainRoutingUpdate(domains: DomainPrefs, ips: IpPrefs): DomainRoutingUpdate {

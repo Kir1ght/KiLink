@@ -174,13 +174,14 @@ internal data class ProbeLogin(val port: Int, val secret: String) {
 }
 
 internal fun xrayConfig(node: Node, ip: String, login: ProbeLogin, tun: Boolean = true, downIp: String? = null,
-                        mtu: Int = 1380, uplink: ProbeLogin? = null, routes: JSONArray? = null): String {
+                        mtu: Int = 1280, uplink: ProbeLogin? = null, routes: JSONArray? = null,
+                        resolvers: List<String> = emptyList()): String {
     val outbound = JSONObject(node.outbound)
     outbound.getJSONObject("settings").put("address",ip)
     if (downIp != null) outbound.getJSONObject("streamSettings").getJSONObject("xhttpSettings")
         .getJSONObject("extra").getJSONObject("downloadSettings").put("address",downIp)
     val incoming = JSONArray()
-    val appTun = obj("protocol" to "tun","settings" to obj("name" to "tun0","mtu" to mtu))
+    val appTun = obj("protocol" to "tun","settings" to obj("name" to "tun0","mtu" to mtu.coerceIn(1280,1360)))
     if (tun) incoming.put(appTun)
     incoming.put(obj("protocol" to "socks","listen" to "127.0.0.1","port" to login.port,
         "settings" to obj("auth" to "password","udp" to false,
@@ -194,13 +195,44 @@ internal fun xrayConfig(node: Node, ip: String, login: ProbeLogin, tun: Boolean 
             "address" to "127.0.0.1","port" to uplink.port,"user" to "kilink","pass" to uplink.secret)))
     }
     val config = obj("log" to obj("loglevel" to "none"),"inbounds" to incoming, "outbounds" to outgoing)
-    if (tun && routes != null) {
-        appTun.put("tag","apps").put("sniffing",obj("enabled" to true,"routeOnly" to true,
-            "destOverride" to JSONArray(listOf("http","tls","quic"))))
-        val destinations = (0 until routes.length()).map { routes.getJSONObject(it).getString("outboundTag") }
-        if ("direct" in destinations) outgoing.put(obj("protocol" to "freedom","tag" to "direct","settings" to JSONObject()))
+    if (tun) {
+        // No trusted capability signal for IPv6 from subscription nodes. Capture
+        // both families and fail closed until the upstream is known to carry IPv6.
+        val guarded = JSONArray()
+        fun guard(field: String, value: Any, tag: String) {
+            guarded.put(obj("type" to "field","inboundTag" to JSONArray().put("apps"),
+                field to value,"outboundTag" to tag))
+        }
+        guard("port","853","block")
+        guard("ip", JSONArray().put("::/0"),"block")
+        guarded.put(obj("type" to "field","inboundTag" to JSONArray().put("apps"),
+            "network" to "udp","port" to "443","outboundTag" to "block"))
+        var dnsAdded = false
+        var keepIp = false
+        if (routes != null) for (i in 0 until routes.length()) {
+            val rule = routes.getJSONObject(i)
+            if (rule.has("ip") && !rule.getJSONArray("ip").let { ips ->
+                    (0 until ips.length()).all { ips.getString(it) in setOf("geoip:ru","10.0.0.0/8",
+                        "172.16.0.0/12","192.168.0.0/16","169.254.0.0/16") }
+                }) keepIp = true
+            if (!dnsAdded && rule.getString("outboundTag") != "block") {
+                guard("port","53","resolver")
+                dnsAdded = true
+            }
+            if (rule.optString("port") != "53") guarded.put(rule)
+        }
+        if (!dnsAdded) guard("port","53","resolver")
+        guarded.put(obj("type" to "field","inboundTag" to JSONArray().put("secure-dns"),"outboundTag" to "proxy"))
+        config.put("dns",TunnelDns.config(resolvers,guarded))
+        outgoing.put(TunnelDns.outbound(guarded))
+        val rules = guarded
+        appTun.put("tag","apps").put("sniffing",obj("enabled" to true,"routeOnly" to keepIp,
+            "destOverride" to JSONArray(listOf("http","tls"))))
+        val destinations = (0 until rules.length()).map { rules.getJSONObject(it).getString("outboundTag") }
+        if ("direct" in destinations) outgoing.put(obj("protocol" to "freedom","tag" to "direct",
+            "settings" to obj("domainStrategy" to "ForceIPv4")))
         if ("block" in destinations) outgoing.put(obj("protocol" to "blackhole","tag" to "block","settings" to JSONObject()))
-        config.put("routing",obj("domainStrategy" to "AsIs","rules" to routes))
+        config.put("routing",obj("domainStrategy" to "AsIs","rules" to rules))
     }
     return config.toString()
 }

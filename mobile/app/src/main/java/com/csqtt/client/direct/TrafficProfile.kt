@@ -15,6 +15,7 @@ internal data class TrafficProfile(
     val rules: RuRouting = RuRouting(),
     val domains: String = "",
     val manual: ManualRoutes = ManualRoutes(),
+    val ruApps: Set<String> = emptySet(),
 ) {
     val enabled get() = mode == RuleMode.SIMPLE
     val ruActive get() = enabled && ru && !review
@@ -39,6 +40,7 @@ internal data class TrafficProfile(
     }
 
     private fun validate() {
+        require(ruApps.size <= 2048 && ruApps.all { it.length in 1..255 && it.matches(PACKAGE) })
         rules.checked(ruActive)
         ManualRoutes(direct = domains).checked(enabled && !ru,domainsOnly = true)
         manual.checked(!enabled)
@@ -47,19 +49,19 @@ internal data class TrafficProfile(
     fun writeTo(value: JSONObject): JSONObject {
         validate()
         return value.put("ruDirect",ru).put("ruRules",rules.portable())
+            .put("ruApps",org.json.JSONArray(ruApps.sorted()))
             .put("simpleDomains",domains).put("manualRoutes",manual.stored())
     }
 
     fun save(context: Context) {
-        check(!Direct.active && !Direct.vkActive && SessionSwitch.pending.value == null) {
-            "Сначала остановите подключение"
-        }
+        check(SessionSwitch.pending.value == null) { "Идёт смена подключения. Повторите через несколько секунд." }
         check(!review)
         val value = writeTo(JSONObject().put("mode",mode.name))
         prefs(context).edit().putString(KEY,value.toString()).apply()
     }
 
     companion object {
+        private val PACKAGE = Regex("[a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)*")
         private const val KEY = "profile_1"
         private fun prefs(context: Context) = context.getSharedPreferences("traffic", Context.MODE_PRIVATE)
 
@@ -74,11 +76,14 @@ internal data class TrafficProfile(
 
         fun from(mode: RuleMode, source: JSONObject): TrafficProfile {
             if (!source.has("ruDirect") && !source.has("ruRules")) {
-                require(!source.has("simpleDomains") && !source.has("manualRoutes"))
+                require(!source.has("simpleDomains") && !source.has("manualRoutes") && !source.has("ruApps"))
                 return TrafficProfile(mode)
             }
             val ru = source.get("ruDirect") as Boolean
             return TrafficProfile(mode,ru = ru,
+                ruApps = if (!source.has("ruApps")) emptySet() else source.getJSONArray("ruApps").let { array ->
+                    (0 until array.length()).map { array.get(it) as String }.toSet()
+                },
                 rules = RuRouting.parse(source.getJSONObject("ruRules"),false),
                 domains = if (source.has("simpleDomains")) source.get("simpleDomains") as String else "",
                 manual = if (source.has("manualRoutes")) ManualRoutes.parse(source.getJSONObject("manualRoutes"))

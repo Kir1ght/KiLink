@@ -96,14 +96,14 @@ internal object Direct {
     val dataStatus = MutableStateFlow(0)
     lateinit var catalog: Catalog
         private set
-    private lateinit var ctx: Context
+    private lateinit var ctx: android.app.Application
     val prefs get() = ctx.getSharedPreferences("direct-vpn-3",Context.MODE_PRIVATE)
     val active get() = status.value.active
     val vkActive get() = TunnelManager.running.value || TunnelManager.starting.value ||
         TunnelManager.autoPausedForWifi.value || TunnelManager.stopping.value
 
     fun initialize(context: Context) {
-        ctx = context.applicationContext
+        ctx = context.applicationContext as android.app.Application
         RootAccess.initialize()
         catalog = Catalog(ctx)
         clearLegacyTunnelState(ctx)
@@ -189,8 +189,8 @@ internal object Direct {
         return true
     }
     fun stop(context: Context) {
-        SessionSwitch.stop(context)
-        runCatching { context.startService(Intent(context,TunVpnService::class.java).setAction(STOP)) }
+        val command = SessionSwitch.stopCommand(context)
+        runCatching { context.startService(command) }
             .onFailure { toast(R.string.dx_fgs_error) }
     }
 

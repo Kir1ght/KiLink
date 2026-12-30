@@ -1,6 +1,10 @@
 import contextlib
+import ipaddress
 import json
+import os
+import socket
 import subprocess
+import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -12,6 +16,33 @@ from profiles import Notice
 
 
 class SelectionTests(unittest.TestCase):
+    def test_measurement_peer_and_batch_over_private_socket(self):
+        # Never connect to the system worker, even if a test is run outside the sandbox.
+        name = f"kilink-test-{os.getpid()}-{os.urandom(8).hex()}"
+        code = """
+import netdelay, os, socket, sys
+netdelay.SOCKET = chr(0) + sys.argv[1]
+netdelay.latency = lambda address: address[1] - 400
+original = socket.socket.listen
+def ready(sock, *args):
+    original(sock, *args)
+    print("ready", flush=True)
+socket.socket.listen = ready
+netdelay.serve(os.getuid())
+"""
+        with patch("netdelay.SOCKET", "\0" + name), subprocess.Popen(
+            [sys.executable, "-B", "-c", code, name], stdout=subprocess.PIPE,
+            cwd=os.path.dirname(netdelay.__file__),
+        ) as worker:
+            try:
+                self.assertEqual(worker.stdout.readline(), b"ready\n")
+                targets = [("one.invalid", 443), ("two.invalid", 444)]
+                with self.assertRaises(OSError):
+                    netdelay.remote(targets, os.getuid() + 1)
+                self.assertEqual([43, 44], netdelay.remote(targets, os.getuid()))
+            finally:
+                worker.terminate()
+
     def test_worker_sees_only_unique_endpoints_and_recovers_partial_output(self):
         account = object()
         server = {"address": "Edge.example.org", "port": 443, "password": "unshared"}
@@ -36,15 +67,18 @@ class SelectionTests(unittest.TestCase):
             spawn.assert_not_called()
 
     def test_no_private_targets_or_payload_and_dns_not_timed(self):
-        addresses = [(2, 1, 6, "", (ip, 443)) for ip in ("127.0.0.1", "10.0.0.3", "1.1.1.1", "8.8.8.8")]
+        addresses = [ipaddress.ip_address(ip) for ip in ("127.0.0.1", "10.0.0.3", "1.1.1.1", "8.8.8.8")]
         with (
-            patch("netdelay.socket.getaddrinfo", return_value=addresses),
+            patch("netdelay.uplink", return_value=b"wlan0\0"),
+            patch("netdelay.addresses", return_value=addresses),
             patch("netdelay.socket.socket") as make_socket,
             patch("netdelay.time.monotonic", side_effect=[2, 3, 3.023]),
         ):
             sock = make_socket.return_value.__enter__.return_value
             sock.connect.side_effect = [OSError, None]
             self.assertEqual(23, netdelay.latency(("edge.example.org", 443)))
+            self.assertEqual(sock.setsockopt.call_count, 2)
+            sock.setsockopt.assert_called_with(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"wlan0\0")
             self.assertEqual([("1.1.1.1", 443), ("8.8.8.8", 443)], [c.args[0] for c in sock.connect.call_args_list])
             sock.send.assert_not_called()
             sock.sendall.assert_not_called()
@@ -76,12 +110,29 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual((1, 30), (index, tcp))
             self.assertGreater(https, 0)
 
-    def test_manual_measurement_cannot_report_tunneled_delay_as_direct(self):
+    def test_missing_physical_uplink_never_falls_back_to_default_route(self):
+        with patch("netdelay.uplink", side_effect=OSError), patch("netdelay.socket.socket") as sock:
+            self.assertEqual(netdelay.latency(("1.1.1.1",443)), -1)
+            sock.assert_not_called()
+
+    def test_manual_measurement_uses_worker_and_leaves_session_alone(self):
         ui = panel.Panel()
-        ui.config = {"nodes": []}
-        with patch("panel.status", return_value={"active": True, "phase": "online"}), patch.object(ui, "measure") as test:
+        ui.config = {"groups": [-1], "nodes": [{"protocol": "trojan", "settings": {"address": "edge.example.org", "port": 443}}]}
+        with (
+            patch("panel.status", return_value={"active": True, "phase": "online"}),
+            patch("panel.pwd.getpwnam") as account,
+            patch("panel.remote", return_value=[21]) as worker,
+            patch("panel.latency") as local,
+            patch("panel.privileged") as control,
+        ):
+            account.return_value.pw_uid = 943
+            ui.edit("measure", {"indices": [0]})
+            worker.assert_called_once_with([("edge.example.org",443)],943)
+            self.assertEqual(ui.scores[("edge.example.org",443)],21)
+            worker.side_effect = OSError
             self.assertRaises(Notice, ui.edit, "measure", {"indices": [0]})
-            test.assert_not_called()
+            local.assert_not_called()
+            control.assert_not_called()
 
     def test_status_distinguishes_direct_and_https(self):
         with patch("panel.Path.read_text", side_effect=["online 3 82 12", "starting 3 0 12"]):
@@ -139,6 +190,8 @@ class SelectionTests(unittest.TestCase):
             patch("kilink.meter.account"),
             patch("kilink.report") as report,
             patch("kilink.tunnel") as tun,
+            patch("kilink.child"),
+            patch("kilink.ip"),
             patch("kilink.fastest", side_effect=[(2, 30, 12), (1, 52, 23)]) as compare,
             patch("kilink.run_xray", side_effect=[None, SystemExit]) as start,
             patch("kilink.time.sleep"),

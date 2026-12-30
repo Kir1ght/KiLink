@@ -13,7 +13,7 @@
     <string name="dx_wait">Жду сеть · трафик закрыт</string>
     <string name="dx_online">Подключено</string>
     <string name="dx_blocked">Трафик закрыт · повторяю</string>
-    <string name="dx_failed">VPN не запущен. Проверь разрешение Android.</string>
+    <string name="dx_failed">Не удалось запустить VPN. Проверь журнал подключения.</string>
     <string name="dx_stop">Отключить VPN</string>
     <string name="kl_disable_root">Отключить режим root</string>
     <string name="dx_connect">Подключить</string>

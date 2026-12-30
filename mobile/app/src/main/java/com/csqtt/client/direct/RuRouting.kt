@@ -16,8 +16,9 @@ internal data class RuRouting(
     val lan: Boolean = true,
     val proxy: String = "",
     val direct: String = "",
+    val block: String = "",
 ) {
-    val manual get() = ManualRoutes(proxy = proxy, direct = direct)
+    val manual get() = ManualRoutes(block, proxy, direct)
 
     fun checked(active: Boolean = true): RuRouting {
         manual.checked(active)
@@ -25,24 +26,25 @@ internal data class RuRouting(
     }
 
     fun portable(): JSONObject = JSONObject().put("format","kilink-ru-1").put("ip",ip)
-        .put("lan",lan).put("proxy",proxy).put("direct",direct)
+        .put("lan",lan).put("block",block).put("proxy",proxy).put("direct",direct)
 
     fun vk() = manual.vk(preset = this)
 
     companion object {
         fun importDocument(text: String): RuRouting = JsonReader(StringReader(text)).use { reader ->
             val source = JSONObject()
+            val seen = mutableSetOf<String>()
             reader.beginObject()
             while (reader.hasNext()) {
                 val key = reader.nextName()
-                require(!source.has(key))
+                require(seen.add(key))
                 when (key) {
                     "ip", "lan" -> source.put(key,reader.nextBoolean())
-                    "format", "proxy", "direct" -> {
+                    "format", "proxy", "direct", "block" -> {
                         require(reader.peek() == JsonToken.STRING)
                         source.put(key,reader.nextString())
                     }
-                    else -> throw IllegalArgumentException()
+                    else -> reader.skipValue()
                 }
             }
             reader.endObject()
@@ -50,10 +52,13 @@ internal data class RuRouting(
             parse(source)
         }
 
+        private fun list(source: JSONObject, key: String) =
+            if (source.has(key)) requireNotNull(source.get(key) as? String) { "Ожидается список адресов: $key" } else ""
+
         fun parse(source: JSONObject, active: Boolean = true): RuRouting {
-            require(source.length() == 5 && source.get("format") == "kilink-ru-1")
+            require(source.get("format") == "kilink-ru-1")
             return RuRouting(source.get("ip") as Boolean,source.get("lan") as Boolean,
-                source.get("proxy") as String,source.get("direct") as String).checked(active)
+                list(source,"proxy"),list(source,"direct"),list(source,"block")).checked(active)
         }
 
     }
@@ -108,9 +113,9 @@ internal data class ManualRoutes(val block: String = "", val proxy: String = "",
             val domains = lines.filter { it.startsWith("domain:") }.toMutableList()
             val networks = lines.filter { it.startsWith("ip:") }.map { it.substring(3) }.toMutableList()
             if (ru != null) {
-                domains += RuAssets.domains(context)
-                if (ru.ip) networks += RuAssets.networks(context)
-                if (ru.lan) networks += listOf("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","fc00::/7","fe80::/10")
+                domains += "geosite:category-ru"
+                if (ru.ip) networks += "geoip:ru"
+                if (ru.lan) networks += listOf("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16")
             }
             add(tag,"domain",domains)
             add(tag,"ip",networks)
@@ -120,7 +125,12 @@ internal data class ManualRoutes(val block: String = "", val proxy: String = "",
             rules.put(obj("type" to "field","inboundTag" to JSONArray().put("apps"),
                 "outboundTag" to "proxy","port" to "53"))
             group("proxy",entries(proxy,"Через VPN"))
-            group("direct",entries(direct,"Напрямую"),preset)
+            group("direct",entries(direct,"Напрямую"))
+            if (preset != null) {
+                RoutingAssets.prepare(context)
+                add("proxy","domain",RoutingAssets.force)
+                group("direct",emptyList(),preset)
+            }
         }
         return rules
     }
@@ -150,6 +160,7 @@ internal data class ManualRoutes(val block: String = "", val proxy: String = "",
             val bytes = parsed.address
             val size = bytes.size * 8
             val bits = if ('/' in raw) raw.substringAfter('/').toInt() else size
+            require('/' !in raw || raw.substringAfter('/') == bits.toString())
             require(bits in 0..size && (bits until size).none {
                 bytes[it/8].toInt() and (128 shr (it%8)) != 0
             })
@@ -158,11 +169,26 @@ internal data class ManualRoutes(val block: String = "", val proxy: String = "",
     }
 }
 
-private object RuAssets {
-    private val cache = mutableMapOf<String,List<String>>()
-    @Synchronized private fun load(ctx: Context, name: String) = cache.getOrPut(name) {
-        ctx.assets.open("geosite/$name.txt").bufferedReader().use { it.readLines() }.also { check(it.isNotEmpty()) }
+internal object RoutingAssets {
+    val force = listOf("google","youtube","meta","twitter","discord","openai","anthropic",
+        "github","netflix","spotify","twitch","cloudflare","russia-blocked","international").map { "geosite:$it" }
+
+    fun dir(context: Context) = java.io.File(context.noBackupFilesDir,"routing-${com.csqtt.client.BuildConfig.VERSION_CODE}")
+
+    // Install each bundled asset once, never expose a partial file to the child.
+    @Synchronized fun prepare(context: Context) {
+        val directory = dir(context)
+        check(directory.isDirectory || directory.mkdirs())
+        for (name in listOf("geosite.dat","geoip.dat")) {
+            val dest = java.io.File(directory,name)
+            if (dest.isFile && dest.length() > 0) continue
+            val temp = java.io.File(directory,"$name.tmp")
+            try {
+                context.assets.open("geosite/$name").use { input ->
+                    temp.outputStream().use { out -> check(input.copyTo(out) > 0) }
+                }
+                check(temp.renameTo(dest))
+            } finally { temp.delete() }
+        }
     }
-    fun domains(ctx: Context) = load(ctx,"category-ru")
-    fun networks(ctx: Context) = load(ctx,"geoip-ru")
 }

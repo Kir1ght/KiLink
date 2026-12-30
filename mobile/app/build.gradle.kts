@@ -85,8 +85,8 @@ android {
         applicationId = "com.kilink.next"
         minSdk = 26
         targetSdk = 37
-        versionCode = 254
-        versionName = "2.5.4"
+        versionCode = 256
+        versionName = "2.5.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -53,16 +53,17 @@ function traffic(now) {
 }
 function ruRules() {
   return {format:"kilink-ru-1",ip:$("ruIp").checked,lan:$("ruLan").checked,
-    proxy:$("ruProxy").value,direct:$("ruDirect").value};
+    block:$("ruBlock").value,proxy:$("ruProxy").value,direct:$("ruDirect").value};
 }
 function setRuRules(rules) {
   $("ruIp").checked=rules.ip;
   $("ruLan").checked=rules.lan;
-  $("ruProxy").value=rules.proxy;
-  $("ruDirect").value=rules.direct;
+  $("ruBlock").value=rules.block || "";
+  $("ruProxy").value=rules.proxy || "";
+  $("ruDirect").value=rules.direct || "";
 }
 function routing() {
-  const cfg={mode:ruleMode,fallback:$("fallback").value,simpleRu:$("simpleRu").checked,ruRules:ruRules()};
+  const cfg={mode:ruleMode,simpleRu:$("simpleRu").checked,ruRules:ruRules()};
   for (const id of toggles) cfg[id]=$(id).checked;
   for (const id of lists) cfg[id]=$(id).value;
   return cfg;
@@ -76,7 +77,6 @@ function showRules() {
     ruleMode=cfg.mode || "simple";
     $("simpleRu").checked=cfg.simpleRu ?? !!cfg.ru;
     setRuRules(cfg.ruRules || {ip:!cfg.ru,lan:cfg.ru ? !!cfg.lan : true,proxy:"",direct:""});
-    $("fallback").value=cfg.fallback || "proxy";
     for (const id of toggles) $(id).checked=!!cfg[id];
     for (const id of lists) $(id).value=cfg[id] || "";
   }
@@ -88,12 +88,11 @@ function showRules() {
   $("ruExport").disabled=!$("simpleRu").checked;
   const ruActive=ruleMode==="simple" && $("simpleRu").checked;
   $("baseLan").hidden=ruActive;
-  const selective=ruleMode==="normal" && $("fallback").value==="direct";
-  $("exposure").hidden=!(selective || ruActive || $("lan").checked ||
+  $("exposure").hidden=!(ruActive || $("lan").checked ||
     (ruleMode==="normal" && ($("ru").checked || $("direct").value.trim())));
   $("policyInfo").textContent=(ruleMode==="simple" && lists.some(id=>$(id).value.trim()) ?
     "Списки обычного режима сейчас выключены. " : "")+
-    (selective ? "Без совпадения трафик идёт напрямую, в том числе при скрытом имени сайта. " : "Остальной трафик — через VPN. ")+(mode==="vk" ?
+    "Остальной трафик — через VPN. "+(mode==="vk" ?
       "VK: домен должен быть виден при выборе пути. IPv6 заблокирован." :
       "Скрытые имена сайтов могут не распознаться.");
 }
@@ -182,11 +181,9 @@ function renderStatus() {
   $("state").textContent = connectionTask || state;
   let note="";
   if (service.phase==="auth") note="Отключите VPN и проверьте аккаунт и лимиты VK.";
-  else if (active && (pending || profile.dirty)) note="Новые настройки и выбранный сервер применятся при следующем подключении.";
+  else if (active && (pending || profile.dirty)) note="Нажмите «Применить», чтобы обновить подключение.";
   else if (service.phase==="proxy" || (!active && mode!=="vk" && $("capture").value==="proxy"))
     note="Только локальный прокси · приложения без прокси выходят напрямую.";
-  else if (ruleMode==="normal" && $("fallback").value==="direct")
-    note="VPN только для выбранных адресов. Остальной трафик идёт напрямую.";
   $("subtitle").textContent=note;
   $("subtitle").hidden=!note;
   $("power").disabled=$("face").disabled=!service.state || !!connectionTask;
@@ -205,9 +202,8 @@ function renderStatus() {
   $("current").textContent = (names[currentMode] || "KiLink")+" · "+name+timing;
   $("current").title=$("current").textContent+
     (actual && service.tcp && service.latency ? ` · HTTPS через сервер ${service.latency} мс` : "");
-  const tun=active && service.phase!=="proxy";
-  $("measure").disabled=!!tun || !canMeasure;
-  $("measure").title=tun ? "Для прямого замера остановите туннель KiLink" : "Проверить TCP напрямую до серверов";
+  $("measure").disabled=!canMeasure;
+  $("measure").title="Проверить TCP через физический интерфейс без отключения VPN";
   const usable=$("nodes").querySelector(".selectNode.selected:enabled");
   $("speed").disabled=!!active || !usable;
   $("speed").title=active ? "Отключите VPN перед отдельным тестом сервера" :
@@ -220,8 +216,9 @@ function renderStatus() {
     liveRow?.classList.add("live");
   }
   $("action").textContent = active ? "Отключить" : "Подключить";
-  $("save").disabled = !!active || !(pending || profile.dirty);
-  $("hint").textContent = active ? "Для сохранения изменений отключите VPN." :
+  $("save").textContent="Применить";
+  $("save").disabled = !(pending || profile.dirty);
+  $("hint").textContent = active ? "Обновление правил сохраняет защиту TUN." :
     service.access ? "Доступ разрешён для этого пользователя." : "Без пароля — в разделе «Настройки».";
   if (!bootChanged) $("enabled").checked = !!service.enabled;
   $("boot").disabled = !$("enabled").checked;
@@ -496,7 +493,7 @@ function changeRules() {
   showRules();
   renderStatus();
 }
-for (const id of [...toggles,...lists,"fallback","simpleRu","ruIp","ruLan","ruProxy","ruDirect"]) $(id).oninput=changeRules;
+for (const id of [...toggles,...lists,"ruBlock","simpleRu","ruIp","ruLan","ruProxy","ruDirect"]) $(id).oninput=changeRules;
 $("ruImport").onclick=()=>$("ruFile").click();
 $("ruFile").onchange=()=>{
   const file=$("ruFile").files[0];
@@ -511,7 +508,7 @@ $("ruFile").onchange=()=>{
     setRuRules(result.rules);
     $("simpleRu").checked=true;
     changeRules();
-    return {message:"Проверьте правила RU и нажмите «Сохранить»."};
+    return {message:"Проверьте правила RU и нажмите «Применить»."};
   });
 };
 $("ruExport").onclick=()=>run(async()=>{
@@ -574,8 +571,8 @@ function showNetwork() {
   if (!networkChanged) {
     const net=profile.network||{};
     $("capture").value=net.capture||"tun";
-    $("dns").value=net.dns||"";
-    $("mtu").value=net.mtu||1280;
+    $("dns").value=["1.1.1.1","8.8.8.8","9.9.9.9"].includes(net.dns)?net.dns:"";
+    $("mtu").value=Math.min(1360,net.mtu||1280);
     $("port").value=net.port||10809;
   }
   const proxy=$("capture").value==="proxy";

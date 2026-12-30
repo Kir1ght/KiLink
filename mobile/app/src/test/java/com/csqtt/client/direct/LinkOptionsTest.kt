@@ -21,22 +21,33 @@ class LinkOptionsTest {
         }
     }
 
+    @Test fun retrySurvivesBriefConnectionsAndHeartbeatCannotSpin() {
+        val retries = RetryWindow()
+        assertEquals(listOf(3000L,6000L,12000L,24000L,48000L,60000L,60000L),
+            List(7) { retries.failure(if (it % 2 == 0) 0 else 89_999) })
+        assertEquals(3000L,retries.failure(90_000))
+        val gate = HeartbeatGate()
+        assertEquals(4,(0L until 60_000L).count { gate.allow(it) })
+    }
+
     @Test fun defaultsAndManualBounds() {
+        assertNull(LinkOptions.manual("1361"))
+        assertEquals(1360, LinkOptions.resolveMtu("1360",1500, null))
         for (setting in listOf("", "unknown", "1279", "1501", "+1300", "1300 ")) {
-            assertEquals(1380, LinkOptions.resolveMtu(setting, 1380, 1300))
+            assertEquals(1280, LinkOptions.resolveMtu(setting, 1380, 1300))
         }
         assertEquals(1280, LinkOptions.resolveMtu("1280", 1500, null))
-        assertEquals(1380, LinkOptions.resolveMtu("1500", 1380, null))
-        assertEquals(1200, LinkOptions.resolveMtu("1280", 1200, null))
+        assertEquals(1280, LinkOptions.resolveMtu("1500", 1380, null))
+        assertEquals(1280, LinkOptions.resolveMtu("1280", 1200, null))
     }
 
     @Test fun adaptiveReservesOverheadAndRespectsBothBounds() {
         fun adaptive(link: Int?, default: Int = 1500) = LinkOptions.resolveMtu(LinkOptions.ADAPTIVE, default, link)
-        assertEquals(1500, adaptive(null))
-        assertEquals(1500, adaptive(0))
-        assertEquals(1380, adaptive(1500))
+        assertEquals(1280, adaptive(null))
+        assertEquals(1280, adaptive(0))
+        assertEquals(1360, adaptive(1500))
         assertEquals(1280, adaptive(1300))
-        assertEquals(1380, adaptive(9000, 1380))
-        assertEquals(1200, adaptive(1500, 1200))
+        assertEquals(1360, adaptive(9000, 1380))
+        assertEquals(1280, adaptive(1500, 1200))
     }
 }

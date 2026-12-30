@@ -1,0 +1,466 @@
+#!/bin/sh
+[ "$$" = 1 ] && [ -f /kilink-qa-guest ] || exit 78
+/bin/busybox --install -s /bin
+export PATH=/usr/bin:/bin
+export LD_LIBRARY_PATH=/usr/lib
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+[ ! -e /sys/class/net/eth0 ] || poweroff -f
+insmod /tun.ko
+ip link set lo up
+python -I - <<'PY'
+import runpy, os, socket, time, subprocess, json, pwd
+import sys, select
+sys.path.insert(0,"/usr/lib/kilink")
+import routing, meter
+m = runpy.run_path('/usr/bin/kilink')
+cli = '/usr/bin/kilink'
+path = '/etc/kilink/config.json'
+assert b'--init' in subprocess.check_output([cli],user=1000,group=1000)
+assert not os.path.exists(path)
+p = subprocess.run([cli,'--check'],capture_output=True,check=False)
+assert p.returncode and b'--init' in p.stderr
+subprocess.run([cli,'--init'],env={'SUDO_UID':'1001'},check=True)
+assert os.stat(path).st_mode & 0o777 == 0o600
+assert os.stat(os.path.dirname(path)).st_mode & 0o777 == 0o700
+assert m['read_config'](path)['uid']==1001
+subprocess.run([cli,'--init'],env={'SUDO_UID':'1000'},check=True)
+assert m['read_config'](path)['uid']==1001
+assert subprocess.run([cli,'--serve'],timeout=3,check=False).returncode == 78
+assert b'kilink0' not in m['ip']('link','show')
+text = open(path).read().replace('vpn.example.org','example.invalid').replace('000000000001','000000000002').replace('1001','1000')
+with open(path,'w') as f: f.write(text)
+subprocess.run([cli,'--check'],check=True)
+def request(action, uid=1000, **kwargs):
+    p = subprocess.run([cli,'--profile'],input=json.dumps(dict(action=action,**kwargs)).encode(),
+                       capture_output=True,env={'SUDO_UID':str(uid)},check=False)
+    if uid!=1000:
+        assert p.returncode and not p.stdout
+        return
+    assert p.returncode==0
+    return json.loads(p.stdout)
+request('read',uid=1100)
+loaded=request('read')
+loaded['profile']['mode']='direct'
+loaded['profile']['boot_mode']='auto'
+loaded['profile']['routing']={'mode':'normal','ru':True,'ads':True,'lan':True,'proxy':'private.example.ru\nadfox.ru\nads.example.ru','block':'ads.example.ru','direct':'192.0.2.120\na.mts.ru\nadfox.ru\nads.example.ru'}
+if not os.path.exists('/selective'):
+    loaded['profile']['routing']={'mode':'simple','simpleRu':True,'ruRules':{
+        'format':'kilink-ru-1','ip':True,'lan':True,'proxy':'private.example.ru\n2.56.24.2',
+        'block':'deny.ru','direct':'192.0.2.120\nextra.example\nprivate.example.ru\n2.56.24.2'}}
+active_rules = loaded['profile']['routing']
+active_rules.get('ruRules',active_rules)['block'] += '\n192.0.2.121'
+updated=request('save',**loaded)
+assert updated['revision']!=loaded['revision']
+assert 'error' in request('save',**loaded)
+assert request('read')['profile']['mode']=='direct'
+assert m['load_settings'](['--serve'])['mode']=='auto'
+open('/run/kilink.manual','w').close()
+assert m['load_settings'](['--serve'])['mode']=='direct'
+print('Independent boot and manual choices PASS')
+assert os.stat(path).st_mode & 0o777==0o600
+print('GUI profile read/save UID and revision guards PASS')
+print('First run, --init, --check, placeholder and overwrite guards PASS')
+config = m['read_config']('/etc/kilink/config.json')
+account = pwd.getpwnam('kilink')
+ip = m['ip']
+policy=routing.policy(config['routing'])
+sockname='/run/kilink-control-1000.sock'
+with socket.socket(socket.AF_UNIX) as listener:
+    listener.bind(sockname)
+    os.chown(sockname,1000,1000)
+    os.chmod(sockname,0o600)
+    listener.listen()
+    pid=os.fork()
+    if not pid:
+        os.dup2(listener.fileno(),3)
+        os.set_inheritable(3,True)
+        os.execve(cli,[cli,'--control','1000'],{'LISTEN_PID':str(os.getpid())})
+    def control(action,uid=1000):
+        return subprocess.check_output(['/usr/bin/python','-I','-c',"""
+import socket,json,sys,struct
+with socket.socket(socket.AF_UNIX) as c:
+    c.settimeout(4)
+    try: c.connect(sys.argv[1])
+    except PermissionError:
+        print('denied')
+        exit()
+    assert struct.unpack('3i',c.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))[1]==0
+    c.sendall(json.dumps({'action':sys.argv[2]}).encode())
+    c.shutdown(socket.SHUT_WR)
+    try: reply=json.load(c.makefile('rb'))
+    except (ConnectionResetError,ValueError):
+        print('denied')
+    else:
+        print('denied' if 'error' in reply else reply['profile']['uid'])
+""",sockname,action],user=uid,group=uid,extra_groups=[],timeout=6).strip()
+    try:
+        assert control('read')==b'1000'
+        assert control('read',1001)==b'denied'
+        assert control('unknown')==b'denied'
+        os.chmod(sockname,0o666)
+        assert control('read',1001)==b'denied'
+        assert control('read')==b'1000'
+    finally:
+        os.kill(pid,15)
+        os.waitpid(pid,0)
+        os.unlink(sockname)
+print('Control socket owner, SO_PEERCRED and action checks PASS')
+with m['tunnel'](1000,False) as fd, meter.account():
+    for family,addr in [('-4','192.0.2.3'),('-6','2001:db8::1')]:
+        print(ip(family,'route','get',addr,'uid','1000'))
+        assert b'kilink0' in ip(family,'route','get',addr,'uid','1000')
+        assert b'kilink0' not in ip(family,'route','get',addr,'uid','956',check=False)
+    # No NIC. Supply a globally classified address on guest loopback for the real worker.
+    address='11.22.33.44'
+    ip('addr','add',address+'/32','dev','lo')
+    try:
+        with socket.socket() as listener:
+            listener.bind((address,0))
+            listener.listen()
+            listener.settimeout(1)
+            node={'protocol':'vless','settings':{'vnext':[{'address':address,'port':listener.getsockname()[1]}]}}
+            scores=m['direct_scores']([node,node,{'protocol':'hysteria'}],[0,1,2],account)
+            assert set(scores)=={0,1} and scores[0]==scores[1] and scores[0]>0,scores
+            with listener.accept()[0] as peer:
+                assert peer.recv(1)==b''
+            assert not select.select([listener],[],[],.05)[0]
+            assert b'kilink0' in ip('-4','route','get','192.0.2.3','uid','1000')
+            print('Direct TCP worker: service UID, duplicate endpoints, empty payload, TUN retained PASS')
+    finally:
+        ip('addr','del',address+'/32','dev','lo')
+    env={'XRAY_TUN_FD':str(fd),'XRAY_LOCATION_ASSET':'/usr/share/kilink'}
+    selective=os.path.exists('/selective')
+    conf=m['xray_config'](config['nodes'][0],12098,'fixture',routing.xray_rules(policy),{'dns':'1.1.1.1','capture':'both'})
+    android=os.path.exists('/android-ru.json')
+    if android:
+        with open('/android-ru.json') as exported:
+            conf=json.load(exported)
+        conf['inbounds'][0]['settings']['name']='kilink0'
+        conf['inbounds'][1]['port']=12098
+        print('Android Xray rules in offline guest')
+    strict=android and not any(o['tag']=='direct' for o in conf['outbounds'])
+    manual=android and 'domain:deny.ru' in json.dumps(conf) and 'geosite:category-ru' not in json.dumps(conf)
+    manual_strict=manual and not any(o['tag']=='direct' for o in conf['outbounds'])
+    if strict:
+        assert {out['tag'] for out in conf['outbounds']}=={'proxy','block'}
+        print('Strict Xray: all routes must go to proxy')
+    listeners={}
+    udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    for out in conf['outbounds']:
+        tag=out['tag']
+        if tag in ('block','resolver'): continue
+        server=socket.socket()
+        server.bind(('127.0.0.1',0))
+        server.listen(4)
+        listeners[server]=tag
+        if tag=='proxy':
+            udp.bind(server.getsockname())
+            udp.settimeout(5)
+        out.clear()
+        out.update(tag=tag,protocol="freedom",settings={"redirect":"127.0.0.1:%d"%server.getsockname()[1]})
+    conf['log']['loglevel']='warning'
+    with m['child'](['/usr/bin/xray','run','-format','json','-c','stdin:'],env,account,(fd,),subprocess.PIPE) as p:
+        p.stdin.write(json.dumps(conf).encode())
+        p.stdin.close()
+        for retry in range(50):
+            if p.poll() is not None:
+                print(p.stdout.read())
+                raise ValueError('xray exited')
+            try:
+                s=socket.create_connection(('127.0.0.1',12098),timeout=1)
+                break
+            except OSError:
+                time.sleep(.2)
+        with s:
+            s.sendall(b'\x05\x01\x02')
+            assert s.recv(2)==b'\x05\x02'
+        print('Xray active')
+        with subprocess.Popen(['/usr/bin/python','-I','-c',"""
+import socket
+with socket.create_connection(('2.56.24.1' if __import__('os').path.exists('/android-ru.json') else '192.0.2.120',53),timeout=6) as s:
+    s.sendall(b'dns-check')
+    assert s.recv(16)==b'reply'
+"""],user=1000,group=1000) as test:
+            ready=select.select(list(listeners),[],[],5)[0]
+            assert ready and listeners[ready[0]]=='proxy'
+            conn,_=ready[0].accept()
+            with conn:
+                conn.settimeout(2)
+                assert conn.recv(32)==b'dns-check'
+                conn.sendall(b'reply')
+            assert test.wait(timeout=7)==0
+        print('Port 53 via resolver and proxy before direct IP PASS')
+        with subprocess.Popen(['/usr/bin/python','-I','-c',"""
+import socket
+with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+    s.settimeout(6)
+    s.connect(('2.56.24.1' if __import__('os').path.exists('/android-ru.json') else '192.0.2.120',53))
+    s.send(bytes.fromhex('123401000001000000000000076578616d706c65036f72670000010001'))
+    assert s.recv(64)[:4]==bytes.fromhex('12348180')
+"""],user=1000,group=1000) as test:
+            query,addr=udp.recvfrom(1024)
+            assert b'example' in query
+            udp.sendto(query[:2]+b'\x81\x80'+query[4:],addr)
+            assert test.wait(timeout=7)==0
+        print('UDP DNS via resolver and proxy before direct IP PASS')
+        subprocess.run(['/usr/bin/python','-I','-c',"""
+import os,socket
+blocked = [(socket.AF_INET,'2.56.24.3',853),(socket.AF_INET6,'2001:640::1',443)]
+if not os.path.exists('/android-ru.json'):
+    blocked.append((socket.AF_INET,'192.0.2.121',53))
+for f,host,port in blocked:
+    for kind in (socket.SOCK_STREAM,socket.SOCK_DGRAM):
+        with socket.socket(f,kind) as s:
+            s.settimeout(.6)
+            try:
+                s.connect((host,port))
+                s.send(b'blocked')
+            except OSError: pass
+"""],user=1000,group=1000,check=True)
+        assert not select.select([*listeners,udp],[],[],.5)[0]
+        print('IPv6 + TCP/UDP 853: no direct or proxy delivery PASS')
+        if not os.path.exists('/android-ru.json'):
+            print('Manual IP block above DNS forwarding (TCP and UDP) PASS')
+        extra=[('ads.example.ru','192.0.2.5','block'),('adfox.ru','192.0.2.10','proxy'),
+               ('a.mts.ru','192.0.2.5','direct'),('mc.yandex.ru','192.0.2.5','block')] if selective else [
+            ('extra.example','192.0.2.8','direct'),('foreign.example','2.56.24.1','direct'),
+            ('private.example.ru','2.56.24.1','proxy'),('vk.com','2.56.24.2','proxy'),
+            ('avito.st','192.0.2.5','direct'),('xn--e1afmkfd.xn--p1ai','192.0.2.5','direct')]
+        cases=[
+                ('public.example.ru','192.0.2.5','direct'),('api.vk.com','192.0.2.5','direct'),
+                ('yandex.com','192.0.2.10','direct'),('tls.example.org','192.0.2.10','proxy'),
+                ('private.example.ru','192.0.2.10','proxy'),
+                ('normal.example.org','192.0.2.5','proxy'),('private.example.ru','192.0.2.5','proxy'),
+                ('normal.example.org','192.0.2.120','direct'),*extra]
+        shops = 'domain:aliexpress.com' in json.dumps(conf)
+        if not manual:
+            for name in ['google.ru','www.google.ru','maps.google.ru','youtube.ru','instagram.ru','openai.ru','rutracker.ru','google.su','google.xn--p1ai']:
+                override = shops and name.endswith('google.ru')
+                cases.append((name,'2.56.24.1','direct' if override else 'proxy'))
+            for name in ['gosuslugi.ru','ozon.ru','ya.ru']:
+                cases.append((name,'192.0.2.10','direct'))
+            if not selective and not strict: cases.append(('deny.ru','2.56.24.1','block'))
+        if android and not manual:
+            shops = 'domain:aliexpress.com' in json.dumps(conf)
+            for name in ['m.aliexpress.com','ae-pic-a1.aliexpress-media.com','ae01.alicdn.com']:
+                cases.append((name,'192.0.2.10','direct' if shops else 'proxy'))
+            for name in ['m.aliexpress.ru','api.ozon.ru','www.wildberries.ru','basket.wbstatic.net']:
+                cases.append((name,'192.0.2.10','direct'))
+            for name in ['login.aliexpress.com','other.alicdn.com','aliexpress.com.example']:
+                cases.append((name,'192.0.2.10','proxy'))
+        if manual:
+            cases=[('deny.ru','2.56.24.2','block'),('api.deny.ru','192.0.2.10','block'),
+                   ('private.ru','2.56.24.1','proxy'),('vk.com','2.56.24.2','proxy'),
+                   ('m.vk.com','192.0.2.10','direct'),('ordinary.example','2.56.24.3','direct'),
+                   ('normal.ru','192.0.2.5','proxy')]
+        for host,ipaddr,expected in cases:
+            if manual_strict and expected=='direct': expected='proxy'
+            if android and not manual:
+                if host=='private.example.ru': host='api.private.ru'
+                if ipaddr=='192.0.2.120': ipaddr='2.56.24.1'
+            if strict and expected!='block': expected='proxy'
+            with subprocess.Popen(['/usr/bin/python','-I','-c',"""
+import socket,sys,ssl
+tls=sys.argv[1]=='192.0.2.10'
+s=socket.create_connection((sys.argv[1],443 if tls else 80),timeout=4)
+if tls:
+    output=ssl.MemoryBIO()
+    obj=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).wrap_bio(ssl.MemoryBIO(),output,server_hostname=sys.argv[2])
+    try: obj.do_handshake()
+    except ssl.SSLWantReadError: pass
+    s.sendall(output.read())
+else:
+    s.sendall(('GET / HTTP/1.1\\r\\nHost: '+sys.argv[2]+'\\r\\n\\r\\n').encode())
+print('sent',flush=True)
+try: print(s.recv(128))
+except OSError: pass
+""",ipaddr,host],user=1000,group=1000,stdout=subprocess.PIPE) as test:
+                assert test.stdout.readline().strip()==b'sent'
+                ready=select.select(list(listeners),[],[],1.5)[0]
+                actual=listeners[ready[0]] if ready else 'block'
+                print('routing',host,ipaddr,actual,flush=True)
+                assert actual==expected
+                if ready:
+                    conn,_=ready[0].accept()
+                    conn.settimeout(1)
+                    assert host.encode() in conn.recv(512)
+                    conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK')
+                    conn.close()
+                    assert b'200 OK' in test.stdout.read()
+                test.wait(timeout=5)
+        active=meter.sample(True)
+        assert active['up'] and active['down']
+    assert b'kilink0' in ip('-4','route','get','192.0.2.3','uid','1000')
+assert meter.sample(False)['total']>=active['total']
+print('Xray real TUN route selection and accounting PASS')
+assert b'1249' not in ip('rule','show')
+assert b'1249' not in ip('-6','rule','show')
+with m['tunnel'](1000,True) as fd:
+    name='probe'
+    env={'KILINK_VK':'abc123456789','CSQTT_PASSWORD':'fixture','CSQTT_EVENTS':'1'}
+    env['KILINK_TRAFFIC']=routing.vk_policy(policy)
+    with m['child'](['/usr/lib/kilink/client','--peer','192.0.2.1:9000','--tun-uds',name,'--workers','1'],env,account,output=subprocess.PIPE) as p:
+        for n in range(50):
+            if p.poll() is not None:
+                print(p.stdout.read())
+                raise ValueError('client exited')
+            try:
+                m['send_tun'](name,fd,p.pid,956)
+                print('VK client ACK')
+                break
+            except ConnectionRefusedError:
+                time.sleep(.2)
+        else:
+            raise ValueError('VK timeout')
+assert b'1249' not in ip('rule','show')
+with subprocess.Popen(['/usr/bin/kilink','--serve']) as p:
+    for n in range(60):
+        if b'kilink0' in ip('-6','route','get','2001:db8::1','uid','1000',check=False):
+            break
+        time.sleep(.05)
+    else:
+        p.kill()
+        raise ValueError('supervisor did not start')
+    time.sleep(.2)
+    p.terminate()
+    assert p.wait(timeout=5) == 0
+assert b'1249' not in ip('rule','show')
+assert b'1249' not in ip('-6','rule','show')
+assert b'kilink0' not in ip('link','show')
+print('SIGTERM cleanup PASS')
+if not android and not selective:
+    # Only the destinations and internet connectivity probe are replaced.
+    # Everything else, including revision polling, child Xray and policy routes,
+    # is the packaged service. A second sender (uid 1001) is outside the tunnel.
+    import signal
+    proxy_udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    direct_udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    for listener in (proxy_udp,direct_udp): listener.bind(('127.0.0.1',0))
+    testing=m['serve'].__globals__
+    original_config=testing['xray_config']
+    def offline_config(*args):
+        cfg=original_config(*args)
+        for out in cfg['outbounds']:
+            tag=out['tag']
+            if tag not in ('proxy','direct'): continue
+            target=(proxy_udp if tag=='proxy' else direct_udp).getsockname()[1]
+            out.clear()
+            out.update(tag=tag,protocol='freedom',settings={'redirect':'127.0.0.1:%d'%target})
+        return cfg
+    pid=os.fork()
+    if not pid:
+        signal.signal(signal.SIGTERM,m['stop'])
+        testing.update(xray_config=offline_config,verify=lambda *_a,**_k:True)
+        try:
+            m['serve'](config)
+        except SystemExit as error:
+            os._exit(error.code)
+        os._exit(3)
+    def check_guard():
+        for family in ('-4','-6'):
+            routes=ip(family,'rule','show')
+            assert b'12490:' in routes and b'12491:' in routes and b'unreachable' in routes
+        assert open('/sys/class/net/kilink0/ifindex').read()==index
+    def samples(seconds):
+        counts=[0,0]
+        end=time.monotonic()+seconds
+        while time.monotonic()<end:
+            for listener in select.select([proxy_udp,direct_udp],[],[],.04)[0]:
+                packet=listener.recv(2048)
+                assert packet.startswith((b'foreign',b'control')), packet
+                if listener==direct_udp:
+                    assert not packet.startswith(b'foreign'), 'non-RU datagram reached WAN'
+                    counts[1]+=1
+                elif packet.startswith(b'foreign'):
+                    counts[0]+=1
+        check_guard()
+        return counts
+    try:
+        for n in range(100):
+            if os.path.exists('/sys/class/net/kilink0/ifindex'): break
+            time.sleep(.025)
+        index=open('/sys/class/net/kilink0/ifindex').read()
+        # A local test receiver *below* both VPN rules simulates the WAN.
+        # UID 1000 must hit Xray; UID 1001 models an Android-excluded app.
+        ip('-4','route','add','local','198.51.100.55/32','dev','lo','table','22492')
+        ip('-4','rule','add','priority','12492','to','198.51.100.55/32','lookup','22492')
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as outside:
+            outside.bind(('0.0.0.0',19001))
+            for uid,expected in [(1001,outside),(1000,proxy_udp)]:
+                subprocess.run(['/usr/bin/python','-I','-c',"""
+import socket
+with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+    s.sendto(b'uid-routing',('198.51.100.55',19001))
+"""],user=uid,group=uid,extra_groups=[],check=True)
+                ready=select.select([outside,proxy_udp,direct_udp],[],[],4)[0]
+                assert ready==[expected], (uid,ready)
+                assert expected.recv(1024)==b'uid-routing'
+        ip('-4','rule','del','priority','12492')
+        ip('-4','route','flush','table','22492')
+        print('RU with excluded UID outside and covered UID through proxy PASS',flush=True)
+        original=open(path,'rb').read()
+        def replace(data):
+            with open(path+'.new','wb') as stream: stream.write(data)
+            os.chmod(path+'.new',0o600)
+            os.replace(path+'.new',path)
+        with subprocess.Popen(['/usr/bin/python','-I','-c',"""
+import socket,time
+while True:
+    for host,payload in [('192.0.2.3',b'foreign'),('192.0.2.120',b'control')]:
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+            s.sendto(payload,(host,19001))
+    time.sleep(.025)
+"""],user=1000,group=1000) as sender:
+            try:
+                before=samples(1.3)
+                assert min(before)>0,before
+                replace(b'{broken')
+                samples(.8)
+                assert samples(.45)==[0,0]
+                fresh=json.loads(original)
+                fresh['routing']['ruRules']['direct']=''
+                replace(json.dumps(fresh).encode())
+                after=samples(2)
+                assert after[0]>0 and after[1]==0,after
+                replace(original)
+                restored=samples(1.4)
+                assert min(restored)>0,restored
+                print('Live reload, malformed config blocked, same TUN and both kill-switch rules; foreign direct=0 PASS',before,after,restored,flush=True)
+            finally:
+                sender.terminate()
+    finally:
+        os.kill(pid,signal.SIGTERM)
+        os.waitpid(pid,0)
+        proxy_udp.close()
+        direct_udp.close()
+os.unlink('/run/kilink.manual')
+loaded=request('read')
+loaded['profile']['nodes']*=2
+assert 'revision' in request('save',**loaded)
+with subprocess.Popen([cli,'--serve']) as p:
+    seen=set()
+    for n in range(160):
+        try:
+            seen.add(open('/run/kilink.status').read())
+        except FileNotFoundError:
+            pass
+        if 'starting 0' in seen:
+            break
+        if p.poll() is not None:
+            raise RuntimeError('Auto exit', p.returncode)
+        time.sleep(.025)
+    else:
+        p.kill()
+        raise RuntimeError('Auto fallback',seen)
+    assert b'kilink0' in ip('-6','route','get','2001:db8::1','uid','1000')
+    p.terminate()
+    assert p.wait(timeout=5)==0
+assert not os.path.exists('/run/kilink.status')
+assert b'1249' not in ip('rule','show') and b'1249' not in ip('-6','rule','show')
+assert b'kilink0' not in ip('link','show')
+print('Auto offline fallback, retained interface and SIGTERM cleanup PASS')
+print('249 QEMU PASS')
+PY
+poweroff -f

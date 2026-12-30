@@ -41,6 +41,7 @@ internal object SessionSwitch {
     private var automatic = false
     private var previousProfile: Int? = null
     private const val ID = "switch_generation"
+    val blocking = MutableStateFlow(false)
     val pending = MutableStateFlow<Mode?>(null)
     val notice = MutableStateFlow("")
     val askConsent = MutableStateFlow<Mode?>(null)
@@ -48,8 +49,9 @@ internal object SessionSwitch {
     val returnProfile get() = intent.returnProfile
     val protected get() = Direct.strict.value
 
-    fun stop(ctx: Context) {
-        intent.next(true)
+    fun stop(ctx: Context): Long {
+        val id = intent.next(true)
+        draining = false
         task?.cancel()
         automatic = false
         validAtDelivery = null
@@ -57,6 +59,17 @@ internal object SessionSwitch {
         pending.value = null
         notice.value = ""
         ManualStop.record(ctx)
+        return id
+    }
+
+    fun stopCommand(ctx: Context) = Intent(ctx,TunVpnService::class.java)
+        .setAction(Direct.STOP).putExtra(ID,stop(ctx))
+
+    fun acceptStop(ctx: Context, command: Intent): Boolean {
+        if (command.hasExtra(ID)) return command.getLongExtra(ID,-1) == generation
+        // The persistent notification is an explicit user command at delivery time.
+        stop(ctx)
+        return true
     }
 
     fun cancelAuto(ctx: Context) {
@@ -88,7 +101,8 @@ internal object SessionSwitch {
     private suspend fun awaitRelease() {
         if (!draining) return
         check(withTimeoutOrNull(12_000) {
-            while (Direct.active || Direct.vkActive || TunVpnService.instance != null) delay(50)
+            while (Direct.active || Direct.vkActive || TunVpnService.instance?.vkReleased == false) delay(50)
+            check(TunVpnService.instance?.guarding == true)
             true
         } == true)
         draining = false
@@ -135,8 +149,8 @@ internal object SessionSwitch {
                 val crossing = if (target == Mode.VK) Direct.active else Direct.vkActive
                 if (crossing && (protected || !Direct.allowGap.value)) {
                     if (!auto && !protected) askConsent.value = target
-                    notice.value = if (protected) "Строгая защита не допускает перерыв. Сначала отключите текущий VPN в KiLink."
-                        else "Переход между VK и Xray требует согласия на разрыв защиты."
+                    notice.value = if (protected) "Строгий режим Xray не допускает переход на правила другого транспорта."
+                        else "Подтвердите смену режима VPN."
                     return@launch
                 }
                 if (crossing && target == Mode.VK) {
@@ -184,13 +198,17 @@ internal object SessionSwitch {
 
     fun beginRelease(command: Intent): Boolean {
         if (!canRelease(command)) return false
+        if (TunVpnService.instance?.protectTransition() != true) {
+            notice.value = "Не удалось установить защиту перехода. Текущее подключение сохранено."
+            return false
+        }
         draining = true
         return true
     }
 
     fun cancelOrStop(ctx: Context) {
         stop(ctx)
-        if (Direct.active) Direct.stop(ctx)
+        if (Direct.active || blocking.value) Direct.stop(ctx)
         if (Direct.vkActive) ctx.startService(Intent(ctx,TunnelService::class.java).setAction("STOP"))
     }
 }

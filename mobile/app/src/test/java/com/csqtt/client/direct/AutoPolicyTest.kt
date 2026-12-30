@@ -82,9 +82,9 @@ class AutoPolicyTest {
     @Test fun appTrafficHasNoDirectOutboundOrFallback() {
         val config = xrayConfig(nodes.first(),"192.0.2.1",ProbeLogin(30001,"fixture"))
         val json = JSONObject(config)
-        assertEquals(1,json.getJSONArray("outbounds").length())
+        assertEquals(3,json.getJSONArray("outbounds").length())
         assertFalse(config.contains("freedom"))
-        assertFalse(json.has("routing"))
+        assertTrue(json.getJSONObject("routing").toString().contains("853"))
         assertEquals("tun",json.getJSONArray("inbounds").getJSONObject(0).getString("protocol"))
         System.getenv("KILINK_TRAFFIC_QA")?.let {
             File(it).mkdirs()

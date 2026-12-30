@@ -3,6 +3,7 @@ package com.csqtt.client
 import com.csqtt.client.direct.Direct
 import com.csqtt.client.direct.SessionSwitch
 import com.csqtt.client.direct.DirectSession
+import com.csqtt.client.direct.directNotification
 
 import android.content.Intent
 import android.app.NotificationManager
@@ -27,6 +28,50 @@ import kotlinx.coroutines.sync.withLock
 
 class TunVpnService : VpnService() {
     private var direct: DirectSession? = null
+    @Volatile private var guard: ParcelFileDescriptor? = null
+    @Volatile private var retainedVk = false
+    internal val guarding get() = guard != null || retainedVk
+    internal val vkReleased get() = synchronized(interfaceLock) { vpnInterface == null }
+
+    // Install a sink before either transport is told to release its own descriptor.
+    // A failed handover leaves the sink active until a successful establish or Stop.
+    internal fun protectTransition(): Boolean {
+        if (serviceDestroyed || !vpnMutex.tryLock()) return false
+        try {
+            if (guard != null) return true
+            if (direct?.changingInterface == true || prepare(this) != null) return false
+            val notice = directNotification("Смена подключения · трафик заблокирован")
+            startForeground(413, notice)
+            guard = requireNotNull(Builder().setSession("KiLink · защита").setMtu(CsqttConstants.Vpn.DEFAULT_MTU)
+                .addAddress("10.231.23.3",32).addAddress("fd85:246d:3747::3",128)
+                .addRoute("0.0.0.0",0).addRoute("::",0).addDnsServer("1.1.1.1")
+                .addDisallowedApplication(packageName).establish())
+            retainedVk = false
+            stopRequested = true
+            SessionSwitch.blocking.value = true
+            return true
+        } catch (_: Exception) {
+            if (direct == null) stopForeground(STOP_FOREGROUND_REMOVE)
+            return false
+        } finally {
+            vpnMutex.unlock()
+        }
+    }
+
+    @Synchronized internal fun releaseGuard() {
+        retainedVk = false
+        SessionSwitch.blocking.value = false
+        val previous = guard ?: return
+        guard = null
+        runCatching { previous.close() }
+        if (direct == null) stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+    @Volatile private var replaceFilter = false
+
+    internal fun reloadRules() {
+        direct?.let { it.reloadRules(); return }
+        replaceFilter = true
+    }
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO)
     private val vpnMutex = Mutex()
@@ -99,33 +144,41 @@ class TunVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == VpnService.SERVICE_INTERFACE) {
-            if (direct == null && !Direct.vkActive) stopSelf(startId)
+            if (!guarding && direct == null && !Direct.vkActive) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (action == Direct.SWAP && !SessionSwitch.beginRelease(intent)) {
-            if (direct == null && !Direct.vkActive) stopSelf(startId)
+            if (!guarding && direct == null && !Direct.vkActive) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (action == Direct.START && !intent.hasExtra("switch_generation")) {
-            if (direct == null && !Direct.vkActive) stopSelf(startId)
+            if (!guarding && direct == null && !Direct.vkActive) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (action == Direct.START && !SessionSwitch.accept(intent)) {
-            if (direct == null && !Direct.vkActive) stopSelf(startId)
+            if (!guarding && direct == null && !Direct.vkActive) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (action == Direct.STOP || action == Direct.SWAP) {
-            if (action != Direct.SWAP) SessionSwitch.stop(this)
+            if (action == Direct.STOP && !SessionSwitch.acceptStop(this,intent)) {
+                if (direct == null && !guarding && !Direct.vkActive) stopSelf(startId)
+                return if (direct != null || Direct.vkActive) START_STICKY else START_NOT_STICKY
+            }
             Direct.prefs.edit().putBoolean("active",false).apply()
             direct?.finish()
             direct = null
-            if (!Direct.vkActive) stopSelf(startId)
+            if (action == Direct.STOP) {
+                releaseGuard()
+                if (Direct.vkActive) {
+                    startService(Intent(this,TunnelService::class.java).setAction("STOP"))
+                } else stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (action == Direct.START || (intent == null && Direct.prefs.getBoolean("active",false))) {
             if (com.csqtt.client.direct.TrafficProfile.needsReview(this)) {
                 Direct.prefs.edit().putBoolean("active",false).apply()
-                if (!Direct.vkActive) stopSelf(startId)
+                if (!guarding && !Direct.vkActive) stopSelf(startId)
                 return START_NOT_STICKY
             }
             if (Direct.vkActive || vpnInterface != null) {
@@ -140,6 +193,7 @@ class TunVpnService : VpnService() {
             return START_STICKY
         }
         if (direct != null) return START_STICKY
+        if (intent == null && guarding) return START_STICKY
         acquireLocks()
         if (intent == null) {
             if (TunnelManager.running.value && !stopRequested) {
@@ -160,6 +214,21 @@ class TunVpnService : VpnService() {
         }
 
         when (intent.action) {
+            "HOLD" -> {
+                if (!vkReleased && !guarding) {
+                    // Even if Android rejects the new sink, keep the old descriptor.
+                    if (!protectTransition()) {
+                        stopRequested = true
+                        retainedVk = true
+                        SessionSwitch.blocking.value = true
+                        startForeground(413,directNotification("VK остановлен · трафик заблокирован"))
+                        return START_STICKY
+                    }
+                }
+                if (guarding) {
+                    scheduleVkStop()
+                } else stopSelf(startId)
+            }
             "START" -> {
                 stopRequested = false
                 val clientIp = intent.getStringExtra("client_ip") ?: activeClientIp ?: return START_NOT_STICKY
@@ -183,16 +252,26 @@ class TunVpnService : VpnService() {
                 }
             }
             "STOP" -> {
+                // The controller also sends STOP during its own cleanup after HOLD.
+                // Only an explicit user stop or a new interface releases the fallback.
+                if (retainedVk) return START_STICKY
                 stopRequested = true
-                serviceScope.launch {
-                    vpnMutex.withLock { stopVpn() }
-                    releaseLocks()
-                    stopSelf()
-                }
+                scheduleVkStop()
             }
         }
 
         return START_STICKY
+    }
+
+    private fun scheduleVkStop() {
+        serviceScope.launch {
+            vpnMutex.withLock {
+                if (!stopRequested || retainedVk) return@withLock
+                stopVpn()
+                releaseLocks()
+                if (!guarding) stopSelf()
+            }
+        }
     }
 
     private suspend fun startVpn(
@@ -207,6 +286,7 @@ class TunVpnService : VpnService() {
         try {
             val serverRule = TunnelManager.activeServerRoutingRule.value
             val traffic = com.csqtt.client.direct.TrafficProfile.read(this)
+            check(!traffic.review)
             val (isWhitelist, userSelected) = com.csqtt.client.direct.AppSelection.vkPackages(this, traffic, serverRule)
             val transportPackages = com.csqtt.client.direct.AppSelection.vkTransport(applicationContext)
 
@@ -217,7 +297,7 @@ class TunVpnService : VpnService() {
                         hasInterface = true,
                         descriptorValid = it.fileDescriptor.valid(),
                         serviceDestroyed = serviceDestroyed,
-                        forceRebuild = forceRebuild,
+                        forceRebuild = forceRebuild || replaceFilter,
                         activeClientIp = activeClientIp,
                         activeDns = activeDns,
                         requestedClientIp = clientIp,
@@ -245,48 +325,10 @@ class TunVpnService : VpnService() {
                 .setMtu(com.csqtt.client.direct.LinkOptions.mtu(this, mtu))
                 .addAddress(clientIp, 32)
                 .addRoute("0.0.0.0", 0)
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                (serverRule != null || (!traffic.enabled && !traffic.classicOverrides))) {
-                try {
-                    val ipWhite: Boolean
-                    val ipListStr: String
-                    if (serverRule != null) {
-                        ipWhite = serverRule.ipIsWhite
-                        ipListStr = serverRule.ips.joinToString(",")
-                    } else {
-                        val settingsStore = SettingsStore(applicationContext)
-                        ipWhite = settingsStore.ipIsWhitelist.first()
-                        // IP routing is on exactly when the list is non-empty: the UI has no off switch (saving IPs sets
-                        // ipRoutingEnabled, nothing clears it; configs from before it have none), so the list is the intent
-                        // — the same rule as the client's command line (TunnelManager) and every TunnelParams builder
-                        ipListStr = if (ipWhite) settingsStore.directIpsWhite.first() else settingsStore.directIpsBlack.first()
-                    }
-
-                    if (!ipWhite && ipListStr.isNotBlank()) {
-                        ipListStr.split(",", " ", "\n", "\t")
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                            .flatMap { raw ->
-                                try { ipv4Prefixes(raw) }
-                                catch (_: IllegalArgumentException) {
-                                    Log.w(TAG, "Unsupported IPv4 exclusion; leaving rule to the client")
-                                    emptyList()
-                                }
-                            }.distinct().forEach { cidr ->
-                                try {
-                                    val addr = java.net.InetAddress.getByName(cidr.substringBefore('/'))
-                                    builder.excludeRoute(android.net.IpPrefix(addr, cidr.substringAfter('/').toInt()))
-                                } catch (e: Exception) {
-                                    Log.w(TAG, "Cannot add route exclusion; leaving rule to the client", e)
-                                }
-                            }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "excludeRoute processing failed: ${e.message}", e)
-                }
-            }
-
+                .addAddress("fd85:246d:3747::2",128)
+                .addRoute("::",0)
+            // The IPv4-only VK client drops IPv6. IP exceptions belong in the
+            // classifier; Builder.excludeRoute would also exempt DNS and DoT.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 builder.setMetered(false)
             }
@@ -336,11 +378,6 @@ class TunVpnService : VpnService() {
                             failVpn("Android не разрешил исключить KiLink из собственного VPN")
                             return
                         }
-                        transportPackages
-                            .filter { it != applicationContext.packageName && isPackageInstalled(it) }
-                            .forEach { pkg ->
-                                try { builder.addDisallowedApplication(pkg) } catch (_: Exception) {}
-                            }
                     }
                 } else {
                     var includedCount = 0
@@ -365,15 +402,14 @@ class TunVpnService : VpnService() {
                     failVpn("Android не разрешил исключить KiLink из собственного VPN")
                     return
                 }
-                val excluded = transportPackages.toMutableSet()
-                excluded.addAll(userSelected)
-                excluded
+                userSelected
                     .filter { it != applicationContext.packageName && isPackageInstalled(it) }
                     .forEach { pkg ->
                     try { builder.addDisallowedApplication(pkg) } catch (_: Exception) {}
                 }
             }
 
+            if (stopRequested || serviceDestroyed) return
             val pfd = builder.establish()
             if (pfd == null) {
                 Log.e(TAG, "VPN permission not granted")
@@ -388,6 +424,7 @@ class TunVpnService : VpnService() {
                 } else {
                     previousInterface = vpnInterface
                     vpnInterface = pfd
+                    replaceFilter = false
                     tunFd = pfd.fd
                     activeClientIp = clientIp
                     activeDns = dns
@@ -398,8 +435,9 @@ class TunVpnService : VpnService() {
                 pfd.close()
                 return
             }
+            releaseGuard()
             sendJob?.cancel()
-            if (!isRoutingReload && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+            if (!isRoutingReload) {
                 runCatching { setUnderlyingNetworks(null) }
             }
             Log.d(TAG, "VPN interface established: IP=$clientIp DNS=$dns fd=$tunFd (reason: $reason)")
@@ -421,6 +459,7 @@ class TunVpnService : VpnService() {
         isRoutingReload: Boolean = false,
     ) {
         sendJob?.cancel()
+        if (previousInterface !== pfd) runCatching { previousInterface?.close() }
         sendJob = serviceScope.launch {
             var success = false
             for (i in 1..60) {
@@ -438,9 +477,6 @@ class TunVpnService : VpnService() {
                     Log.d(TAG, "Sent TUN fd to Rust client successfully")
                     success = true
                     recoveryAttempts = 0
-                    if (previousInterface !== pfd) {
-                        runCatching { previousInterface?.close() }
-                    }
                     if (isRoutingReload) {
                         TunnelManager.onRoutingUpdated()
                     } else {
@@ -476,16 +512,9 @@ class TunVpnService : VpnService() {
             if (vpnInterface !== failedInterface || serviceDestroyed) {
                 null
             } else {
-                runCatching { vpnInterface?.close() }
-                vpnInterface = null
-                tunFd = -1
-                val config = activeClientIp?.let { ip -> activeDns?.let { dns -> ip to dns } }
-                activeClientIp = null
-                activeDns = null
-                config
+                activeClientIp?.let { ip -> activeDns?.let { dns -> ip to dns } }
             }
         } ?: return
-        TunnelManager.onVpnInterfaceStopped()
         if (recoveryAttempts >= 3) {
             TunnelManager.onVpnRecoverableFailure(
                 "не удалось передать TUN fd Rust-клиенту после повторных попыток",
@@ -498,11 +527,16 @@ class TunVpnService : VpnService() {
             delay(500L * recoveryAttempts)
         }
         if (!stopRequested && !serviceDestroyed) {
-            startVpn(recoveryConfig.first, recoveryConfig.second, forceRebuild = true, reason = "fd_delivery_failed")
+            serviceScope.launch { startVpn(recoveryConfig.first, recoveryConfig.second, forceRebuild = false, reason = "fd_delivery_failed") }
         }
     }
 
     private fun failVpn(message: String) {
+        if ((vpnInterface != null || guarding) && !serviceDestroyed && !stopRequested) {
+            TunnelManager.updateLog("vpn_retry","[VPN] Интерфейс сохранён. Повтор настройки: $message",99,true)
+            serviceScope.launch { delay(2000); if (!stopRequested && !serviceDestroyed) TunnelManager.reloadVpn() }
+            return
+        }
         stopRequested = true
         stopVpn()
         releaseLocks()
@@ -539,15 +573,14 @@ class TunVpnService : VpnService() {
     }
 
     fun refreshUnderlyingNetworks() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-            runCatching { setUnderlyingNetworks(null) }
-        }
+        runCatching { setUnderlyingNetworks(null) }
     }
 
     override fun onDestroy() {
         val unexpected = !stopRequested && TunnelManager.running.value
         serviceDestroyed = true
         serviceJob.cancel()
+        releaseGuard()
         if (direct != null) direct?.finish(explicit = false) else stopVpn()
         direct = null
         releaseLocks()
@@ -562,7 +595,15 @@ class TunVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        if (serviceDestroyed) return
+        // Binder may deliver this off the main thread. Order it with onStartCommand.
+        serviceScope.launch(Dispatchers.Main.immediate) {
+            if (serviceDestroyed || instance !== this@TunVpnService) return@launch
+            if (runCatching { prepare(this@TunVpnService) == null }.getOrDefault(false)) return@launch
+            finishRevoked()
+        }
+    }
+
+    private fun finishRevoked() {
         if (direct != null) {
             direct?.finish(failed = true)
             stopSelf()

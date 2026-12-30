@@ -46,7 +46,7 @@ class SettingsRenderTest {
                 val appearance = store.appearance.collectAsState(original).value
                 CsqttV2Theme(appearance) {
                     Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
-                        V2SettingsScreen(store, "2.5.4", {}, {})
+                        V2SettingsScreen(store, "2.5.6", {}, {})
                     }
                 }
             }
@@ -82,8 +82,8 @@ class SettingsRenderTest {
             val store = remember { SettingsStore(context) }
             CsqttV2Theme(Appearance(mode = Brightness.DARK)) {
                 Box(Modifier.fillMaxSize().background(V2Theme.colors.canvas)) {
-                    if (routing) V2RoutingScreen(store, "2.5.4", {})
-                    else V2SettingsScreen(store, "2.5.4", {}, {})
+                    if (routing) V2RoutingScreen(store, "2.5.6", {})
+                    else V2SettingsScreen(store, "2.5.6", {}, {})
                 }
             }
         }
@@ -177,26 +177,26 @@ class SettingsRenderTest {
         compose.onNodeWithText("RU напрямую").performScrollTo().performClick()
         compose.onNodeWithText("Приложения").assertHasClickAction()
         compose.onNodeWithText("Правила трафика").performScrollTo()
-        frame("routing-ru","RU напрямую","Список доменов","Приложения","Российские IP","Применить")
+        frame("routing-ru","RU напрямую","Список доменов","Приложения","Применить")
+        compose.onNodeWithText("Маркетплейсы напрямую").assertDoesNotExist()
         compose.onNodeWithText("Экспорт JSON").performScrollTo().assertHasClickAction()
         compose.onNodeWithText("Применить").assertIsDisplayed()
         compose.onNodeWithText("Отменить").performClick()
         compose.onNodeWithText("Домены").assertExists()
     }
 
-    @Test fun ruStillAllowsPreparingBothAppLists() {
+    @Test fun ruHasIndependentDenyListAndWarnsAboutRealIp() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val previous = TrafficProfile.read(ctx)
         val ru = TrafficProfile(RuleMode.SIMPLE,ru = true)
         try {
             ru.save(ctx)
             render(true)
-            frame("routing-active","RU напрямую","Приложения","Российские IP")
-            compose.onNodeWithText("не применяется",substring = true).assertExists()
+            frame("routing-active","RU напрямую","Приложения")
             compose.onNodeWithText("Приложения").performClick()
-            compose.onNodeWithText("Белый список").performClick()
-            compose.onNodeWithText("не повлияет",substring = true).assertIsDisplayed()
-            compose.onNodeWithText("Чёрный список").performClick()
+            compose.onNodeWithText("Белый список").assertDoesNotExist()
+            compose.onNodeWithText("Исключённые приложения выходят в сеть с реальным IP (мимо VPN)").assertExists()
+            compose.onNodeWithText("Найти и исключить",substring = true).assertExists()
             compose.onNodeWithContentDescription("Закрыть").performClick()
             compose.onNodeWithText("Список доменов").performClick()
             compose.onNodeWithText("Домены напрямую").assertExists()

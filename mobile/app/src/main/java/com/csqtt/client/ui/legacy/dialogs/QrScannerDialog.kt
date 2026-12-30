@@ -100,8 +100,10 @@ fun QrScannerDialog(
                         }
                     })
 
-                    previewView.setOnTouchListener { _, event ->
+                    previewView.setOnTouchListener { view, event ->
                         scaleDetector.onTouchEvent(event)
+                        if (event.actionMasked == android.view.MotionEvent.ACTION_UP && !scaleDetector.isInProgress)
+                            view.performClick()
                         true
                     }
 

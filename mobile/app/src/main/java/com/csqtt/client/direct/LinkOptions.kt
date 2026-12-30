@@ -3,10 +3,12 @@ package com.csqtt.client.direct
 import android.content.Context
 import android.net.ConnectivityManager
 import android.os.Build
+import com.csqtt.client.CsqttConstants
 
 private const val DNS_KEY = "link_dns"
 private const val MTU_KEY = "link_mtu"
-private const val MIN_MTU = 1280
+private const val MIN_MTU = CsqttConstants.Vpn.DEFAULT_MTU
+private const val MAX_MTU = CsqttConstants.Vpn.MAX_MTU
 private const val OVERHEAD = 120
 
 internal object LinkOptions {
@@ -18,7 +20,9 @@ internal object LinkOptions {
     )
 
     val savedDns get() = Direct.prefs.getString(DNS_KEY, null).orEmpty()
-    val savedMtu get() = Direct.prefs.getString(MTU_KEY, null).orEmpty()
+    val savedMtu get() = Direct.prefs.getString(MTU_KEY, null).orEmpty().let {
+        if (it.toIntOrNull() in (MAX_MTU + 1)..1500) MAX_MTU.toString() else it
+    }
 
     // Parse literals only: validation must never trigger a resolver lookup.
     fun addresses(input: String): List<String>? {
@@ -40,13 +44,13 @@ internal object LinkOptions {
     fun dns(defaults: List<String>): List<String> = addresses(savedDns) ?: defaults
 
     fun manual(input: String): Int? = input.takeIf { it.length == 4 && it.all { c -> c in '0'..'9' } }
-        ?.toInt()?.takeIf { it in MIN_MTU..1500 }
+        ?.toInt()?.takeIf { it in MIN_MTU..MAX_MTU }
 
     fun resolveMtu(setting: String, default: Int, physicalMtu: Int?): Int {
-        if (default <= MIN_MTU) return default
-        if (setting != ADAPTIVE) return manual(setting)?.coerceAtMost(default) ?: default
-        if (physicalMtu == null || physicalMtu <= 0) return default
-        return (physicalMtu - OVERHEAD).coerceIn(MIN_MTU, default)
+        val ceiling = default.coerceIn(MIN_MTU,MAX_MTU)
+        if (setting == ADAPTIVE && physicalMtu != null && physicalMtu > 0)
+            return (physicalMtu - OVERHEAD).coerceIn(MIN_MTU,ceiling)
+        return manual(setting)?.coerceAtMost(ceiling) ?: MIN_MTU
     }
 
     fun mtu(context: Context, default: Int): Int {

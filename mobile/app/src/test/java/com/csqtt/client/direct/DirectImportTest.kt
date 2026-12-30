@@ -57,7 +57,7 @@ class DirectImportTest {
         assertFalse(generated.contains("unsafe"))
         assertFalse(generated.contains("private"))
         assertFalse(generated.contains("freedom"))
-        assertEquals(1,JSONObject(generated).getJSONArray("outbounds").length())
+        assertEquals(3,JSONObject(generated).getJSONArray("outbounds").length())
         val incoming = JSONObject(generated).getJSONArray("inbounds")
         assertEquals("tun",incoming.getJSONObject(0).text("protocol"))
         assertEquals("127.0.0.1",incoming.getJSONObject(1).text("listen"))

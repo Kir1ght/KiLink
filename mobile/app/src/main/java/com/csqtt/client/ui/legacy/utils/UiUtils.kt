@@ -28,16 +28,8 @@ private val cipherKey: SecretKeySpec by lazy {
 
 fun decodeBase64Safe(input: String): ByteArray? {
     val clean = input.replace("\n", "").replace("\r", "").replace(" ", "").trim()
-    return runCatching {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            runCatching { java.util.Base64.getUrlDecoder().decode(clean) }
-                .getOrElse { java.util.Base64.getDecoder().decode(clean) }
-        } else {
-            android.util.Base64.decode(clean, android.util.Base64.DEFAULT or android.util.Base64.URL_SAFE)
-        }
-    }.recoverCatching {
-        runCatching { java.util.Base64.getUrlDecoder().decode(clean) }
-            .getOrElse { java.util.Base64.getDecoder().decode(clean) }
+    return runCatching { java.util.Base64.getUrlDecoder().decode(clean) }.recoverCatching {
+        java.util.Base64.getDecoder().decode(clean)
     }.getOrNull()
 }
 
@@ -74,18 +66,7 @@ fun encryptCsqttPayload(plaintext: String): String {
     val combined = ByteArray(12 + ciphertextAndTag.size)
     System.arraycopy(iv, 0, combined, 0, 12)
     System.arraycopy(ciphertextAndTag, 0, combined, 12, ciphertextAndTag.size)
-    return runCatching {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(combined)
-        } else {
-            android.util.Base64.encodeToString(
-                combined,
-                android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
-            ).trim()
-        }
-    }.recoverCatching {
-        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(combined)
-    }.getOrElse { "" }
+    return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(combined)
 }
 
 fun parseCsqttLink(raw: String): CsqttLink? {

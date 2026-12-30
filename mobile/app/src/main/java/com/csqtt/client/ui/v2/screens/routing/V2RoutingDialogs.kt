@@ -2,6 +2,8 @@
 
 package com.csqtt.client.ui.v2.screens.routing
 
+import androidx.compose.material3.TextButton
+
 import com.csqtt.client.ui.v2.design.Emphasis
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -103,7 +105,7 @@ private val PackageSetSaver = listSaver<Set<String>, String>(
 internal fun V2AppsRoutingDialog(
     appsList: List<AppItem>,
     simple: Boolean = false,
-    inactive: Boolean = false,
+    ru: Boolean = false,
     isAppsLoading: Boolean,
     isWhitelist: Boolean,
     blacklist: Set<String>,
@@ -146,18 +148,8 @@ internal fun V2AppsRoutingDialog(
     val allVisibleSelected = filteredApps.isNotEmpty() &&
         filteredApps.all { it.packageName in activeSelection }
 
-    val ruPresetCount = remember(blackSelection) {
-        RuAppPresets.packages.count { it in blackSelection }
-    }
-    val ruPresetEnabled = ruPresetCount >= RuAppPresets.packages.size
-
-    fun setRuPreset(enabled: Boolean) {
-        if (enabled) {
-            blackSelection = blackSelection + RuAppPresets.packages
-            modeIsWhitelist = false
-        } else {
-            blackSelection = blackSelection - RuAppPresets.packages
-        }
+    val found = remember(appsList) {
+        appsList.map { it.packageName }.filterTo(mutableSetOf()) { it in RuAppPresets.packages }
     }
 
     fun toggleAllVisible() {
@@ -242,7 +234,7 @@ internal fun V2AppsRoutingDialog(
 
             Spacer(modifier = Modifier.height(V2Spacing.Md))
 
-            Row(
+            if (!ru) Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(V2Spacing.Sm),
             ) {
@@ -266,9 +258,8 @@ internal fun V2AppsRoutingDialog(
 
             Spacer(modifier = Modifier.height(V2Spacing.Sm))
 
-            Text(if (inactive) "RU напрямую: список можно менять. Он сохранится и не повлияет на подключение."
-                else if (modeIsWhitelist) "В туннеле только выбранные приложения."
-                else "Выбранные приложения идут напрямую.", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            Text(if (modeIsWhitelist) "В VPN только выбранные. Остальные используют реальный IP."
+                else "Исключённые приложения выходят в сеть с реальным IP (мимо VPN)", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
             Spacer(modifier = Modifier.height(V2Spacing.Sm))
             OutlinedTextField(
                 value = searchQuery,
@@ -317,43 +308,13 @@ internal fun V2AppsRoutingDialog(
 
             Spacer(modifier = Modifier.height(V2Spacing.Sm))
 
-            if (!simple && !modeIsWhitelist) V2Card(
-                onClick = { setRuPreset(!ruPresetEnabled) },
-                color = colors.field,
-                contentPadding = PaddingValues(
-                    horizontal = V2Spacing.Md,
-                    vertical = V2Spacing.Sm,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(V2Spacing.Sm),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Исключить RU приложения",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (ruPresetEnabled) {
-                                "Все ${RuAppPresets.packages.size} приложений в исключениях"
-                            } else {
-                                "Обход туннеля для Яндекса, Сбера, Ozon и других"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    V2Switch(
-                        checked = ruPresetEnabled,
-                        onCheckedChange = { setRuPreset(it) },
-                    )
+            if (!modeIsWhitelist) {
+                TextButton(onClick = {
+                    blackSelection = blackSelection + found
+                    showSystemApps = true
+                    searchQuery = ""
+                }, enabled = !isAppsLoading && found.isNotEmpty()) {
+                    Text("Найти и исключить RU-приложения · ${found.size}")
                 }
             }
 
@@ -461,7 +422,7 @@ internal fun V2AppsRoutingDialog(
             Spacer(modifier = Modifier.height(V2Spacing.Sm))
 
             V2PillButton(
-                text = "Готово",
+                text = "К правилам",
                 onClick = { animateSave() },
                 enabled = !isAppsLoading && (!modeIsWhitelist || appsList.any { it.packageName in whiteSelection }),
                 modifier = Modifier.fillMaxWidth(),
@@ -688,7 +649,7 @@ internal fun V2DomainsRoutingDialog(
                         )
                     }
                     V2PillButton(
-                        text = "Готово",
+                        text = "К правилам",
                         onClick = { animateSave() },
                         style = V2PillStyle.Contrast,
                         height = 36.dp,
@@ -878,7 +839,7 @@ internal fun V2IpsRoutingDialog(
                         )
                     }
                     V2PillButton(
-                        text = "Готово",
+                        text = "К правилам",
                         onClick = { animateSave() },
                         style = V2PillStyle.Contrast,
                         height = 36.dp,

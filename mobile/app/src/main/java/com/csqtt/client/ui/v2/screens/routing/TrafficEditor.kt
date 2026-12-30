@@ -61,14 +61,14 @@ internal fun TrafficEditor(profile: TrafficProfile, draft: TrafficProfile, edit:
                 }
                 Spacer(Modifier.height(8.dp))
                 if (draft.ru) {
-                    Note(".ru, .рф, .su, VK и другие российские сервисы видят ваш обычный IP. Остальное — через VPN.")
+                    Note("Вся зона .ru, .рф и .su и база RU — напрямую, кроме Force VPN (Google, YouTube, заблокированные сайты и др.). Остальное — через VPN.")
                 } else {
                     Note("Список приложений определяет охват VPN. Для них можно добавить домены напрямую. Готовые списки RU отключены.")
                 }
             }
             RuleMode.CLASSIC -> Note("Ручные правила ниже действуют в VK, Direct и Auto. Списки приложений, IP и доменов относятся к VK.")
         }
-        if (profile != draft && !profile.review) Note("Сохранено: ${profile.title}. Для смены правил нажмите «Применить».")
+        if (profile != draft && !profile.review) Note("Не сохранено · сейчас: ${profile.title}.")
         if (strict) Note("Строгая защита Xray: в Direct и Auto блокировки действуют, прямой выход и исключения приложений отключены.")
         if (draft.review) Text("Прежний режим удалён. Его блокировки и исключения не перенесутся. Проверьте списки и нажмите «Применить». До этого запуск VPN приостановлен.",
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -76,12 +76,13 @@ internal fun TrafficEditor(profile: TrafficProfile, draft: TrafficProfile, edit:
 }
 
 @Composable
-internal fun AddressEditor(draft: TrafficProfile, edit: (TrafficProfile) -> Unit) {
+internal fun AddressEditor(draft: TrafficProfile, locked: Boolean, edit: (TrafficProfile) -> Unit) {
     when {
-        draft.enabled && draft.ru -> RuEditor(draft.rules) { edit(draft.copy(rules = it)) }
+        draft.enabled && draft.ru -> RuEditor(draft, locked, edit)
         draft.enabled -> V2Card {
             OutlinedTextField(draft.domains,{ edit(draft.copy(domains = it)) },Modifier.fillMaxWidth(),
-                label = { Text("Домены напрямую") },placeholder = { Text("example.org") },maxLines = 5)
+                enabled = !locked,label = { Text("Домены напрямую") },placeholder = { Text("example.org") },maxLines = 5)
+            if (locked) Note("Отключено в строгом режиме")
             Note("По одному домену в строке, включая поддомены. Оставьте пустым, чтобы выбирать только приложения.")
         }
         else -> V2Card {
@@ -93,23 +94,26 @@ internal fun AddressEditor(draft: TrafficProfile, edit: (TrafficProfile) -> Unit
             OutlinedTextField(manual.proxy,{ edit(draft.copy(manual = manual.copy(proxy = it))) },
                 Modifier.fillMaxWidth(),label = { Text("Через VPN") },maxLines = 4)
             OutlinedTextField(manual.direct,{ edit(draft.copy(manual = manual.copy(direct = it))) },
-                Modifier.fillMaxWidth(),label = { Text("Напрямую") },maxLines = 4)
+                Modifier.fillMaxWidth(),enabled = !locked,label = { Text("Напрямую") },maxLines = 4)
+            if (locked) Note("Отключено в строгом режиме")
             Note("При прямом подключении виден обычный IP. Правила действуют внутри VPN. Если имя скрыто, используйте IP.")
         }
     }
 }
 
 @Composable
-private fun Toggle(title: String, value: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(value,role = Role.Switch,onValueChange = change)
+private fun Toggle(title: String, value: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(value,enabled = enabled,role = Role.Switch,onValueChange = change)
         .heightIn(min = 48.dp),verticalAlignment = Alignment.CenterVertically) {
         Text(title,Modifier.weight(1f),style = MaterialTheme.typography.titleSmall)
-        Switch(value,onCheckedChange = null)
+        Switch(value,onCheckedChange = null,enabled = enabled)
     }
 }
 
 @Composable
-private fun RuEditor(rules: RuRouting, edit: (RuRouting) -> Unit) {
+private fun RuEditor(draft: TrafficProfile, locked: Boolean, update: (TrafficProfile) -> Unit) {
+    val rules = draft.rules
+    fun edit(value: RuRouting) = update(draft.copy(rules = value))
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf("") }
@@ -133,7 +137,8 @@ private fun RuEditor(rules: RuRouting, edit: (RuRouting) -> Unit) {
             }.onSuccess {
                 edit(it)
                 status = "Правила загружены. Проверьте и нажмите «Применить»."
-            }.onFailure { status = "Не удалось открыть правила KiLink RU. Списки не изменены." }
+            }.onFailure { status = (it as? IllegalArgumentException)?.message?.takeIf { msg -> "строка" in msg }
+                ?: "Не удалось открыть правила KiLink RU. Списки не изменены." }
         }
     }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -148,15 +153,18 @@ private fun RuEditor(rules: RuRouting, edit: (RuRouting) -> Unit) {
         }
     }
     V2Card {
-        Toggle("Российские IP",rules.ip) { edit(rules.copy(ip = it)) }
+        Toggle("Российские IP",rules.ip,!locked) { edit(rules.copy(ip = it)) }
         Note("По регистрации сетей в РФ. Это не всегда фактическое расположение сервера.")
-        Toggle("Локальная сеть напрямую",rules.lan) { edit(rules.copy(lan = it)) }
+        Toggle("Локальная сеть напрямую",rules.lan,!locked) { edit(rules.copy(lan = it)) }
         Text("Исключения",style = MaterialTheme.typography.titleMedium)
-        Note("По одному домену, IP или CIDR в строке. Поддомены включены. «Через VPN» имеет приоритет.")
+        Note("По одному домену, IP или CIDR в строке. Сначала блокировка, затем VPN, затем прямые исключения. Ниже по приоритету — Force VPN и база RU.")
+        OutlinedTextField(rules.block,{ edit(rules.copy(block = it)) },Modifier.fillMaxWidth(),
+            label = { Text("Блокировать") },maxLines = 5)
         OutlinedTextField(rules.proxy,{ edit(rules.copy(proxy = it)) },Modifier.fillMaxWidth(),
             label = { Text("Всегда через VPN") },placeholder = { Text("bank.example.ru") },maxLines = 5)
         OutlinedTextField(rules.direct,{ edit(rules.copy(direct = it)) },Modifier.fillMaxWidth(),
-            label = { Text("Ещё напрямую") },placeholder = { Text("example.com") },maxLines = 5)
+            enabled = !locked,label = { Text("Ещё напрямую") },placeholder = { Text("example.com") },maxLines = 5)
+        if (locked) Note("Отключено в строгом режиме")
         Note("При скрытом имени доменное правило может не сработать. В VK имя нужно до начала соединения, IPv6 недоступен.")
         Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
             TextButton({ open.launch(arrayOf("application/json","text/plain","application/octet-stream")) }) { Text("Импорт JSON") }
@@ -169,20 +177,30 @@ private fun RuEditor(rules: RuRouting, edit: (RuRouting) -> Unit) {
     }
 }
 @Composable
-internal fun TrafficActions(draft: TrafficProfile, discard: () -> Unit, saved: (TrafficProfile) -> Unit) {
+internal fun TrafficActions(draft: TrafficProfile, discard: () -> Unit, persist: suspend () -> Unit, saved: (TrafficProfile) -> Unit) {
     val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     var error by remember(draft) { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
             TextButton(onClick = discard) { Text("Отменить") }
-            Button(onClick = {
-                try {
-                    val clean = draft.copy(review = false)
-                    clean.save(context)
-                    saved(clean)
-                } catch (e: IllegalStateException) { error = e.message.orEmpty() }
-                catch (e: IllegalArgumentException) { error = e.message.orEmpty() }
+            Button(enabled = !saving,onClick = {
+                saving = true
+                scope.launch {
+                    try {
+                        val clean = draft.copy(review = false)
+                        clean.writeTo(org.json.JSONObject())
+                        check(com.csqtt.client.direct.SessionSwitch.pending.value == null) { "Дождитесь смены режима." }
+                        persist()
+                        clean.save(context)
+                        com.csqtt.client.TunnelManager.reloadRules(context)
+                        saved(clean)
+                    } catch (e: Exception) {
+                        error = e.message ?: "Не удалось применить правила."
+                    } finally { saving = false }
+                }
             }) { Text("Применить") }
         }
     }

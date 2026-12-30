@@ -2013,12 +2013,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "explicit deterministic stability soak"]
     fn deterministic_replay_chaos_soak() {
         let seconds = std::env::var("CSQTT_SOAK_SECONDS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
-            .unwrap_or(120)
+            .unwrap_or(3)
             .max(1);
         let first_seed = std::env::var("CSQTT_SOAK_SEED")
             .ok()

@@ -22,8 +22,7 @@ internal fun publicAddress(ip: InetAddress): Boolean {
         !(b[0] == 100 && b[1] in 64..127) && b[0] < 224
 }
 
-internal fun resolve(net: Network, host: String) = net.getAllByName(host)
-    .filter(::publicAddress).sortedBy { it.address.size }.take(3)
+internal fun resolve(net: Network, host: String) = BootstrapDns.resolve(net,host)
 
 internal data class Sample(val ms: Int, val ip: String)
 internal data class Progress(val done: Int, val total: Int)

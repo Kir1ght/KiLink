@@ -3,193 +3,17 @@ use arc_swap::ArcSwap;
 use socket2::SockRef;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-const MAX_CONCURRENT_DNS_QUERIES: usize = 256;
 const MAX_UDP_SESSIONS: usize = 4096;
 
 /// Bounded capacity of the direct-relay → TUN inbound hand-off. Keeps a slow
 /// TUN writer from letting smoltcp/DNS egress grow without limit and starve the
 /// shared packet pool.
 pub const DIRECT_RELAY_INBOUND_CAPACITY: usize = 128;
-
-fn dns_query_slots() -> &'static Arc<Semaphore> {
-    static SLOTS: OnceLock<Arc<Semaphore>> = OnceLock::new();
-    SLOTS.get_or_init(|| Arc::new(Semaphore::new(MAX_CONCURRENT_DNS_QUERIES)))
-}
-
-pub static PRERESOLVE_DOMAINS: &[&str] = &[
-    "2gis.com",
-    "2gis.ru",
-    "47news.ru",
-    "alfabank.ru",
-    "avito.ru",
-    "avito.st",
-    "cikrf.ru",
-    "digital.gov.ru",
-    "dobro.ru",
-    "duma.gov.ru",
-    "dzen.ru",
-    "evotor.ru",
-    "gazeta.ru",
-    "genproc.gov.ru",
-    "gosuslugi.ru",
-    "government.ru",
-    "gu-st.ru",
-    "hrlink.ru",
-    "izbirkom.ru",
-    "kinopoisk.ru",
-    "kp.ru",
-    "kremlin.ru",
-    "lemanapro.ru",
-    "lenta.ru",
-    "lizaalert.org",
-    "lmru.tech",
-    "mail.ru",
-    "max.ru",
-    "mradx.net",
-    "ofd.ru",
-    "ok.ru",
-    "okcdn.ru",
-    "oneme.ru",
-    "onf.ru",
-    "ozon.ru",
-    "ozone.ru",
-    "pochta.ru",
-    "rambler.ru",
-    "rbc.ru",
-    "roskachestvo.gov.ru",
-    "rutube.ru",
-    "rutubelist.ru",
-    "rzd.ru",
-    "sber.ru",
-    "sberbank.ru",
-    "sirius.online",
-    "sochisirius.ru",
-    "sportmail.ru",
-    "t2.ru",
-    "taximaxim.ru",
-    "tbank.ru",
-    "tinkoff.ru",
-    "tutu.ru",
-    "userapi.com",
-    "vk-portal.net",
-    "vk.com",
-    "vk.ru",
-    "vtb.ru",
-    "wb.ru",
-    "wildberries.ru",
-    "speedtest.yandex.ru",
-    "speedtest.yandex.net",
-    "xn--80ajghhoc2aj1c8b.xn--p1ai",
-    "ya.ru",
-    "yandex.com",
-    "yandex.net",
-    "yandex.ru",
-    "yastatic.net",
-];
-
-async fn resolve_direct_domain(domain: &str) -> Vec<IpAddr> {
-    if let Ok(addrs) = tokio::net::lookup_host((domain, 443)).await {
-        let list: Vec<IpAddr> = addrs.map(|sa| sa.ip()).collect();
-        if !list.is_empty() {
-            return list;
-        }
-    }
-    crate::dns::global()
-        .lookup(domain)
-        .await
-        .unwrap_or_default()
-}
-
-async fn run_full_preresolve_task(
-    direct_ips: Arc<ArcSwap<std::collections::HashSet<IpAddr>>>,
-    dns_domain_map: Arc<crate::sni::DnsDomainMap>,
-    domain_routing: Arc<ArcSwap<crate::dispatcher::DomainRoutingConfig>>,
-    generation: u64,
-    current_generation: Arc<std::sync::atomic::AtomicU64>,
-    include_template: bool,
-    custom_domains: Vec<String>,
-) {
-    let mut domains_to_resolve = Vec::new();
-    if include_template {
-        for &d in PRERESOLVE_DOMAINS {
-            domains_to_resolve.push(d.to_string());
-        }
-    }
-    for d in custom_domains {
-        let trimmed = d.trim().to_lowercase();
-        if !trimmed.is_empty() && !domains_to_resolve.contains(&trimmed) {
-            domains_to_resolve.push(trimmed);
-        }
-    }
-    if domains_to_resolve.is_empty() {
-        if current_generation.load(std::sync::atomic::Ordering::SeqCst) == generation
-            && domain_routing.load().is_whitelist
-        {
-            direct_ips.store(Arc::new(std::collections::HashSet::new()));
-        }
-        return;
-    }
-
-    let sem = Arc::new(tokio::sync::Semaphore::new(12));
-    let mut handles = Vec::with_capacity(domains_to_resolve.len());
-    for domain in domains_to_resolve {
-        let permit = match sem.clone().acquire_owned().await {
-            Ok(p) => p,
-            Err(_) => return,
-        };
-        let d = domain.clone();
-        handles.push(tokio::spawn(async move {
-            let _permit = permit;
-            let ips = resolve_direct_domain(&d).await;
-            (d, ips)
-        }));
-    }
-
-    let mut collected = std::collections::HashSet::new();
-    for handle in handles {
-        if let Ok((domain_name, ips)) = handle.await {
-            if current_generation.load(std::sync::atomic::Ordering::SeqCst) != generation { return; }
-            dns_domain_map.insert_multiple(&ips, &domain_name);
-            for ip in ips {
-                collected.insert(ip);
-            }
-        }
-    }
-
-    if current_generation.load(std::sync::atomic::Ordering::SeqCst) != generation {
-        return;
-    }
-    let config = domain_routing.load();
-    if !config.enabled {
-        return;
-    }
-
-    let count = collected.len();
-    if !config.is_whitelist {
-        direct_ips.rcu(|current| {
-            let mut updated = (**current).clone();
-            for ip in &collected {
-                updated.insert(*ip);
-            }
-            Arc::new(updated)
-        });
-        crate::log_error!(
-            "[ДОМЕНЫ] Разрешено прямых IP (ЧС): {}",
-            direct_ips.load().len()
-        );
-    } else {
-        direct_ips.store(Arc::new(std::collections::HashSet::new()));
-        crate::log_error!(
-            "[ДОМЕНЫ] Предрезолвлен список БС для туннеля (доменов: {})",
-            count
-        );
-    }
-}
 
 fn is_local_or_private_ip(ip: &IpAddr) -> bool {
     match ip {
@@ -248,7 +72,7 @@ pub struct DirectRelay {
     direct_pkt_tx: tokio::sync::mpsc::Sender<Vec<u8>>,
     active_tcp: Arc<RwLock<HashMap<(SocketAddr, SocketAddr), TcpFlow>>>,
     udp_sessions: Arc<RwLock<HashMap<SocketAddr, Arc<tokio::net::UdpSocket>>>>,
-    preresolve_generation: Arc<std::sync::atomic::AtomicU64>,
+    policy_generation: Arc<std::sync::atomic::AtomicU64>,
     shutdown: CancellationToken,
 }
 
@@ -268,32 +92,7 @@ impl DirectRelay {
         inbound_tx: mpsc::Sender<PacketBuf>,
     ) -> std::io::Result<Self> {
         let shutdown = CancellationToken::new();
-        let preresolve_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let config = domain_routing.load();
-        if config.enabled
-            && let Ok(handle) = tokio::runtime::Handle::try_current()
-        {
-            let generation_id = preresolve_generation.load(std::sync::atomic::Ordering::SeqCst);
-            let ips_clone = direct_ips.clone();
-            let dns_map_clone = dns_domain_map.clone();
-            let routing_clone = domain_routing.clone();
-            let generation_clone = preresolve_generation.clone();
-            let include_template = config.template_domains;
-            let custom_domains = config.direct_domains.to_vec();
-            handle.spawn(async move {
-                run_full_preresolve_task(
-                    ips_clone,
-                    dns_map_clone,
-                    routing_clone,
-                    generation_id,
-                    generation_clone,
-                    include_template,
-                    custom_domains,
-                )
-                .await;
-            });
-        }
-
+        let policy_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let (stack_res, runner, _udp_sock, tcp_listener) =
             netstack_smoltcp::StackBuilder::default()
                 .enable_tcp(true)
@@ -474,16 +273,13 @@ impl DirectRelay {
             direct_pkt_tx,
             active_tcp,
             udp_sessions: Arc::new(RwLock::new(HashMap::new())),
-            preresolve_generation,
+            policy_generation,
             shutdown,
         })
     }
 
-    pub fn sync_domain_routing(&self, config: &crate::dispatcher::DomainRoutingConfig) {
-        let generation_id = self
-            .preresolve_generation
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            + 1;
+    pub fn sync_domain_routing(&self, _config: &crate::dispatcher::DomainRoutingConfig) {
+        self.policy_generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // Never keep a previous list's direct exceptions when the user or server changes rules.
         self.direct_ips.store(Arc::new(std::collections::HashSet::new()));
         self.dns_domain_map.clear();
@@ -492,55 +288,6 @@ impl DirectRelay {
         }
         if let Ok(mut guard) = self.udp_sessions.write() {
             guard.clear();
-        }
-        if !config.enabled {
-            return;
-        }
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            let ips_clone = self.direct_ips.clone();
-            let dns_map_clone = self.dns_domain_map.clone();
-            let routing_clone = self.domain_routing.clone();
-            let generation_clone = self.preresolve_generation.clone();
-            let include_template = config.template_domains;
-            let custom_domains = config.direct_domains.to_vec();
-            handle.spawn(async move {
-                run_full_preresolve_task(
-                    ips_clone,
-                    dns_map_clone,
-                    routing_clone,
-                    generation_id,
-                    generation_clone,
-                    include_template,
-                    custom_domains,
-                )
-                .await;
-            });
-        }
-    }
-
-    pub fn preresolve_domains(&self, domains: Vec<String>) {
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            let generation_id = self
-                .preresolve_generation
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                + 1;
-            let ips_clone = self.direct_ips.clone();
-            let dns_map_clone = self.dns_domain_map.clone();
-            let routing_clone = self.domain_routing.clone();
-            let generation_clone = self.preresolve_generation.clone();
-            let include_template = self.domain_routing.load().template_domains;
-            handle.spawn(async move {
-                run_full_preresolve_task(
-                    ips_clone,
-                    dns_map_clone,
-                    routing_clone,
-                    generation_id,
-                    generation_clone,
-                    include_template,
-                    domains,
-                )
-                .await;
-            });
         }
     }
 
@@ -560,50 +307,6 @@ impl DirectRelay {
         }
         let slice = packet.as_slice();
 
-        if config.traffic.is_none()
-            && let Some((domain, is_resp, _, _)) = crate::sni::parse_ip_packet_dns(slice)
-            && !is_resp
-        {
-            let is_local_dns = crate::sni::extract_dst_addr(slice)
-                .map(|a| is_local_or_private_ip(&a.ip()))
-                .unwrap_or(false)
-                || crate::sni::extract_src_addr(slice)
-                    .map(|a| is_local_or_private_ip(&a.ip()))
-                    .unwrap_or(false);
-            if !is_local_dns {
-                if config.enabled {
-                    let is_direct = crate::sni::is_direct_domain_mode(
-                        &domain,
-                        config.is_whitelist,
-                        config.exclude_ru_zones,
-                        config.template_domains,
-                        &config.direct_domains,
-                    );
-                    if is_direct {
-                        self.handle_dns_query(slice, &domain, true);
-                        return true;
-                    }
-                } else if config.ip_routing_enabled {
-                    let is_tunnel_dns = if let Some(dst_addr) = crate::sni::extract_dst_addr(slice)
-                    {
-                        let dst_ip = dst_addr.ip();
-                        if config.ip_is_whitelist {
-                            config.ip_rules.iter().any(|r| r.matches(&dst_ip))
-                        } else {
-                            !config.ip_rules.iter().any(|r| r.matches(&dst_ip))
-                        }
-                    } else {
-                        false
-                    };
-                    if !is_tunnel_dns {
-                        self.handle_dns_query(slice, &domain, true);
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
         let Some(src_addr) = crate::sni::extract_src_addr(slice) else {
             return false;
         };
@@ -614,6 +317,17 @@ impl DirectRelay {
         let advanced = config.traffic.is_some();
         if config.traffic.as_ref().is_some_and(|rules| rules.blocks_ip(&dst_ip)) {
             return true;
+        }
+        // This is the direct relay. Returning false passes a packet to VK.
+        // Never create WAN sockets for DNS, DoT or DoQ, including legacy policies.
+        if matches!(dst_addr.port(), 53 | 853) {
+            if dst_addr.port() == 53
+                && let Some((host, false, _, _)) = crate::sni::parse_ip_packet_dns(slice)
+                && let Some(rules) = &config.traffic
+            {
+                return rules.route(&dst_ip, Some(&host)) == Path::Block;
+            }
+            return false;
         }
         if dst_ip.is_unspecified()
             || dst_ip.is_loopback()
@@ -713,13 +427,6 @@ impl DirectRelay {
         }
 
         let decision = config.traffic.as_ref().and_then(|rules| {
-            if dst_addr.port() == 53 {
-                if let Some((host, false, _, _)) = crate::sni::parse_ip_packet_dns(slice)
-                    && rules.route(&dst_ip, Some(&host)) == Path::Block { return Some(Path::Block); }
-                // A resolver inside a bypass range must still use the tunnel.
-                if rules.proxy_dns { return Some(Path::Proxy); }
-                return rules.decision(&dst_ip, None);
-            }
             if protocol == 6 && let Some(host) = crate::sni::request_host(slice) {
                 return rules.decision(&dst_ip, Some(host));
             }
@@ -732,10 +439,8 @@ impl DirectRelay {
             path == Path::Direct
         } else {
             let domain = self.dns_domain_map.get(&dst_ip);
-            if self.is_direct_ip(&dst_ip) && domain.is_none() {
-                !(config.ip_routing_enabled && config.ip_is_whitelist &&
-                    config.ip_rules.iter().any(|r| r.matches(&dst_ip)))
-            } else {
+            // Expired DNS mappings cannot authorize a shared address forever.
+            {
                 let verdict = crate::sni::evaluate_route(
                     &dst_ip,
                     domain.as_deref(),
@@ -844,10 +549,9 @@ impl DirectRelay {
                     let inbound_tx = self.inbound_tx.clone();
                     let pool = self.pool.clone();
                     let sessions = self.udp_sessions.clone();
-                    let dns_map_clone = self.dns_domain_map.clone();
                     let client_addr = src_addr;
                     let shutdown = self.shutdown.clone();
-                    let policy = self.preresolve_generation.clone();
+                    let policy = self.policy_generation.clone();
                     let generation = policy.load(std::sync::atomic::Ordering::SeqCst);
 
                     tokio::spawn(async move {
@@ -864,13 +568,6 @@ impl DirectRelay {
                             match recv_res {
                                 Ok(Ok((len, remote_addr))) => {
                                     if policy.load(std::sync::atomic::Ordering::SeqCst) != generation { break; }
-                                    if remote_addr.port() == 53
-                                        && let Some((domain, true, ips, ttl)) =
-                                            crate::sni::extract_dns_info(&buf[..len])
-                                        && !ips.is_empty()
-                                    {
-                                        dns_map_clone.cache_answer(&ips, &domain, ttl);
-                                    }
                                     let udp_len = 8 + len;
                                     let ip_header_len = if remote_addr.is_ipv6() { 40 } else { 20 };
                                     let total_len = ip_header_len + udp_len;
@@ -916,101 +613,6 @@ impl DirectRelay {
         sock.send_to(payload, dst_addr).await.is_ok()
     }
 
-    fn handle_dns_query(&self, slice: &[u8], domain: &str, is_direct: bool) {
-        let Some(src_addr) = crate::sni::extract_src_addr(slice) else {
-            return;
-        };
-        let Some(dst_addr) = crate::sni::extract_dst_addr(slice) else {
-            return;
-        };
-        let version = slice[0] >> 4;
-        let ihl = match version {
-            4 => (slice[0] & 0x0f) as usize * 4,
-            6 => 40,
-            _ => return,
-        };
-        if slice.len() < ihl + 8 {
-            return;
-        }
-        let udp_len = u16::from_be_bytes([slice[ihl + 4], slice[ihl + 5]]) as usize;
-        let total_end = (ihl + udp_len).min(slice.len());
-        if total_end < ihl + 8 {
-            return;
-        }
-        let query_payload = slice[ihl + 8..total_end].to_vec();
-
-        let direct_ips = self.direct_ips.clone();
-        let dns_domain_map = self.dns_domain_map.clone();
-        let inbound_tx = self.inbound_tx.clone();
-        let pool = self.pool.clone();
-        let domain_name = domain.to_string();
-        let policy = self.preresolve_generation.clone();
-        let generation = policy.load(std::sync::atomic::Ordering::SeqCst);
-
-        let Ok(permit) = dns_query_slots().clone().try_acquire_owned() else {
-            return;
-        };
-
-        tokio::spawn(async move {
-            let _permit = permit;
-            let socket = match tokio::net::UdpSocket::bind("0.0.0.0:0").await {
-                Ok(s) => s,
-                Err(_) => return,
-            };
-            let upstreams = [
-                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(77, 88, 8, 8)), 53),
-                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(77, 88, 8, 1)), 53),
-                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 53),
-                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 53),
-            ];
-            let mut resp_buf = [0u8; 4096];
-            let mut resp_len = 0;
-
-            for &upstream in &upstreams {
-                if socket.send_to(&query_payload, upstream).await.is_ok()
-                    && let Ok(Ok((n, _))) = tokio::time::timeout(
-                        Duration::from_millis(600),
-                        socket.recv_from(&mut resp_buf),
-                    )
-                    .await
-                {
-                    resp_len = n;
-                    break;
-                }
-            }
-
-            if resp_len == 0 || policy.load(std::sync::atomic::Ordering::SeqCst) != generation {
-                return;
-            }
-
-            let resp_slice = &resp_buf[..resp_len];
-            if let Some((name, true, ips, ttl)) = crate::sni::extract_dns_info(resp_slice)
-                && name.eq_ignore_ascii_case(&domain_name)
-                && !ips.is_empty()
-            {
-                dns_domain_map.cache_answer(&ips, &domain_name, ttl);
-                if is_direct && ttl > 0 {
-                    direct_ips.rcu(|current| {
-                        let mut updated = (**current).clone();
-                        updated.extend(ips.iter().copied());
-                        Arc::new(updated)
-                    });
-                }
-            }
-
-            let udp_len = 8 + resp_len;
-            let ip_header_len = if dst_addr.is_ipv6() { 40 } else { 20 };
-            let total_len = ip_header_len + udp_len;
-            let Some(mut pkt) = pool.try_acquire() else {
-                return;
-            };
-            if let Ok(dest_slice) = pkt.extend_tail(total_len)
-                && craft_udp_packet_into(dst_addr, src_addr, resp_slice, dest_slice)
-            {
-                let _ = inbound_tx.send(pkt).await;
-            }
-        });
-    }
 }
 
 pub fn craft_tcp_packet_into(
@@ -1356,14 +958,18 @@ mod tests {
     }
 
     #[test]
-    fn test_preresolve_domains_contains_critical() {
-        assert!(PRERESOLVE_DOMAINS.contains(&"yandex.ru"));
-        assert!(PRERESOLVE_DOMAINS.contains(&"ya.ru"));
-        assert!(PRERESOLVE_DOMAINS.contains(&"speedtest.yandex.ru"));
-        assert!(PRERESOLVE_DOMAINS.contains(&"vk.com"));
-        assert!(PRERESOLVE_DOMAINS.contains(&"avito.ru"));
-        assert!(PRERESOLVE_DOMAINS.contains(&"2gis.ru"));
-        assert_eq!(PRERESOLVE_DOMAINS.len(), 68);
+    fn force_vpn_does_not_depend_on_external_dns() {
+        let rules = crate::traffic::Rules::parse(r#"{"global":true,"lan":false,"proxy":[],"block":[],"direct":["geosite:category-ru","geoip:ru"]}"#).unwrap();
+        let ip = "2.56.24.1".parse().unwrap();
+        for host in ["google.ru", "www.google.ru", "maps.google.ru", "youtube.ru",
+                     "instagram.ru", "openai.ru", "rutracker.ru", "GOOGLE.SU.", "youtube.xn--p1ai"] {
+            assert_eq!(rules.route(&ip, Some(host)), crate::traffic::Path::Proxy);
+        }
+        for host in ["gosuslugi.ru", "ozon.ru", "ya.ru", "notgoogle.ru"] {
+            assert_eq!(rules.route(&ip, Some(host)), crate::traffic::Path::Direct);
+        }
+        let rules = crate::traffic::Rules::parse(r#"{"global":true,"lan":false,"proxy":[],"block":[],"direct":["domain:google.ru","geosite:category-ru"]}"#).unwrap();
+        assert_eq!(rules.route(&ip, Some("maps.google.ru")), crate::traffic::Path::Direct);
     }
 
     #[tokio::test]
@@ -1443,6 +1049,9 @@ mod tests {
         allowed[13..15].copy_from_slice(b"ok");
         assert!(!relay.try_handle(&packet(&build_udp_packet(src,resolver,&allowed).unwrap())).await);
         assert!(!relay.try_handle(&packet(&build_tcp_packet(src,resolver,1,0,0x02,&[]).unwrap())).await);
+        let dot = "192.0.2.1:853".parse().unwrap();
+        assert!(!relay.try_handle(&packet(&build_udp_packet(src,dot,b"doq").unwrap())).await);
+        assert!(!relay.try_handle(&packet(&build_tcp_packet(src,dot,1,0,0x02,&[]).unwrap())).await);
         let denied = packet(&build_udp_packet(src,"198.51.100.1:443".parse().unwrap(),b"q").unwrap());
         assert!(relay.try_handle(&denied).await);
         assert!(relay.active_tcp.read().unwrap().is_empty());
@@ -1499,9 +1108,7 @@ mod tests {
 
         let src: SocketAddr = "10.66.67.2:54321".parse().unwrap();
         let dst: SocketAddr = "93.184.216.34:80".parse().unwrap();
-        relay
-            .direct_ips
-            .store(Arc::new(std::iter::once(dst.ip()).collect()));
+        relay.dns_domain_map.insert(dst.ip(), "example.com".into());
 
         tokio::time::sleep(idle).await;
         let syn_raw = build_tcp_packet(src, dst, 1000, 0, 0x02, &[]).unwrap();
@@ -1653,40 +1260,4 @@ mod tests {
         assert!(!handled);
     }
 
-    #[tokio::test]
-    async fn test_run_full_preresolve_task_preserves_dynamic_ips() {
-        let domain_routing = Arc::new(ArcSwap::from_pointee(
-            crate::dispatcher::DomainRoutingConfig {
-                traffic: None,
-                enabled: true,
-                is_whitelist: false,
-                exclude_ru_zones: true,
-                template_domains: false,
-                direct_domains: vec![].into(),
-                ip_routing_enabled: false,
-                ip_is_whitelist: false,
-                ip_rules: vec![].into(),
-            },
-        ));
-        let dynamic_ip: IpAddr = "123.45.67.89".parse().unwrap();
-        let direct_ips = Arc::new(ArcSwap::from_pointee(
-            std::iter::once(dynamic_ip).collect::<std::collections::HashSet<IpAddr>>(),
-        ));
-        let dns_domain_map = Arc::new(crate::sni::DnsDomainMap::default());
-        let current_gen = Arc::new(std::sync::atomic::AtomicU64::new(1));
-
-        run_full_preresolve_task(
-            direct_ips.clone(),
-            dns_domain_map,
-            domain_routing,
-            1,
-            current_gen,
-            false,
-            vec![],
-        )
-        .await;
-
-        let loaded = direct_ips.load();
-        assert!(loaded.contains(&dynamic_ip));
-    }
 }

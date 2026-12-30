@@ -80,10 +80,11 @@ private fun storedKey(ctx: Context): SecretKeySpec {
 }
 
 internal class Catalog(
-    private val ctx: Context,
+    ctx: Context,
     private val fetch: (String,String?) -> FeedContent = { url, pin -> download(url,pin) },
     deviceKey: (Context) -> SecretKeySpec = ::storedKey,
 ) {
+    private val ctx = ctx.applicationContext as android.app.Application
     val groups = MutableStateFlow<List<Group>>(emptyList())
     val busy = MutableStateFlow(false)
     val message = MutableStateFlow("")

@@ -440,18 +440,6 @@ pub fn evaluate_route(
     }
 
     if domain_routing_enabled
-        && !domain_is_whitelist
-        && let Some(d) = domain
-        && is_domain_in_list(d, direct_domains)
-    {
-        return RouteVerdict::Direct;
-    }
-
-    if ip_routing_enabled && !ip_is_whitelist && ip_rules.iter().any(|r| r.matches(dst_ip)) {
-        return RouteVerdict::Direct;
-    }
-
-    if domain_routing_enabled
         && domain_is_whitelist
         && let Some(d) = domain
         && is_domain_in_list(d, direct_domains)
@@ -463,21 +451,28 @@ pub fn evaluate_route(
         return RouteVerdict::Tunnel;
     }
 
+    if domain_routing_enabled
+        && !domain_is_whitelist
+        && let Some(d) = domain
+        && is_domain_in_list(d, direct_domains)
+    {
+        return RouteVerdict::Direct;
+    }
+
+    if ip_routing_enabled && !ip_is_whitelist && ip_rules.iter().any(|r| r.matches(dst_ip)) {
+        return RouteVerdict::Direct;
+    }
+
     if domain_routing_enabled && !domain_is_whitelist
         && let Some(d) = domain
+        && !crate::traffic::force_vpn(d)
         && is_direct_domain(d, exclude_ru_zones, template_domains, &[])
     {
         return RouteVerdict::Direct;
     }
 
-    let has_whitelist = (domain_routing_enabled && domain_is_whitelist)
-        || (ip_routing_enabled && ip_is_whitelist && !ip_rules.is_empty());
-
-    if has_whitelist {
-        RouteVerdict::Direct
-    } else {
-        RouteVerdict::Tunnel
-    }
+    // A non-match never authorizes a direct connection.
+    RouteVerdict::Tunnel
 }
 
 pub struct DnsDomainMap {
@@ -1203,7 +1198,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             ip_verdict(&ip_8_8_8_8, true, true, &rules),
-            RouteVerdict::Direct
+            RouteVerdict::Tunnel
         );
 
         assert_eq!(
@@ -1388,7 +1383,7 @@ pub(crate) mod tests {
                 true,
                 &ip_rules
             ),
-            RouteVerdict::Direct
+            RouteVerdict::Tunnel
         );
         assert_eq!(
             evaluate_route(
@@ -1403,7 +1398,7 @@ pub(crate) mod tests {
                 true,
                 &ip_rules
             ),
-            RouteVerdict::Direct
+            RouteVerdict::Tunnel
         );
         assert_eq!(
             evaluate_route(
@@ -1418,7 +1413,7 @@ pub(crate) mod tests {
                 true,
                 &ip_rules
             ),
-            RouteVerdict::Direct
+            RouteVerdict::Tunnel
         );
 
         assert_eq!(
@@ -1510,7 +1505,7 @@ pub(crate) mod tests {
                 true,
                 &ip_rules
             ),
-            RouteVerdict::Direct
+            RouteVerdict::Tunnel
         );
 
         assert_eq!(
@@ -1526,7 +1521,7 @@ pub(crate) mod tests {
                 false,
                 &ip_rules
             ),
-            RouteVerdict::Direct
+            RouteVerdict::Tunnel
         );
         assert_eq!(
             evaluate_route(
@@ -1556,7 +1551,7 @@ pub(crate) mod tests {
                 false,
                 &ip_rules
             ),
-            RouteVerdict::Direct
+            RouteVerdict::Tunnel
         );
     }
 
@@ -1592,8 +1587,8 @@ pub(crate) mod tests {
                 true,
                 &ip_rules
             ),
-            RouteVerdict::Direct,
-            "yandex.ru must go Direct when not in whitelists"
+            RouteVerdict::Tunnel,
+            "yandex.ru must stay in Tunnel when not in whitelists"
         );
         assert_eq!(
             evaluate_route(
@@ -1608,8 +1603,8 @@ pub(crate) mod tests {
                 true,
                 &ip_rules
             ),
-            RouteVerdict::Direct,
-            "yandex IP must go Direct when not in IP whitelist"
+            RouteVerdict::Tunnel,
+            "yandex IP must stay in Tunnel when not in IP whitelist"
         );
 
         assert_eq!(

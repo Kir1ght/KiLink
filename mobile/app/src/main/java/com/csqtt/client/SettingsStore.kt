@@ -746,6 +746,25 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
         prefs[getProfileKey(IS_WHITELIST, profile)] ?: false
     }
 
+    // Read every field from one DataStore revision, including the selected profile.
+    internal val routingSnapshot: Flow<DomainRoutingUpdate> = dataStore.data.map { prefs ->
+        val id = prefs[ACTIVE_PROFILE] ?: 0
+        buildDomainRoutingUpdate(
+            DomainPrefs(
+                prefs[getProfileKey(EXCLUDE_RU_ZONES_ENABLED,id)] ?: false,
+                prefs[getProfileKey(TEMPLATE_DOMAINS_ENABLED,id)] ?: false,
+                prefs[getProfileKey(DOMAIN_IS_WHITELIST,id)] ?: false,
+                prefs[getProfileKey(DIRECT_DOMAINS_BLACK,id)] ?: prefs[getProfileKey(DIRECT_DOMAINS,id)] ?: "",
+                prefs[getProfileKey(DIRECT_DOMAINS_WHITE,id)] ?: "",
+            ),
+            IpPrefs(
+                prefs[getProfileKey(IP_IS_WHITELIST,id)] ?: false,
+                prefs[getProfileKey(DIRECT_IPS_BLACK,id)] ?: "",
+                prefs[getProfileKey(DIRECT_IPS_WHITE,id)] ?: "",
+            ),
+        )
+    }.distinctUntilChanged()
+
     val domainRoutingEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
         val profile = prefs[ACTIVE_PROFILE] ?: 0
         prefs[getProfileKey(DOMAIN_ROUTING_ENABLED, profile)] ?: false
@@ -1872,6 +1891,38 @@ private val DEPLOY_PANEL_CHECKED = booleanPreferencesKey("deploy_panel_checked")
             val profile = prefs[ACTIVE_PROFILE] ?: 0
             prefs[getProfileKey(WHITELIST_APPS, profile)] = packages
             prefs[SPLIT_TUNNEL_WHITELIST_MIGRATED] = true
+        }
+    }
+
+    internal suspend fun saveRoutingDraft(
+        apps: Triple<Set<String>, Set<String>, Boolean>?,
+        domains: Triple<String,String,Boolean>?, template: Boolean,
+        ips: Triple<String,String,Boolean>?,
+    ) {
+        if (apps == null && domains == null && ips == null) return
+        dataStore.edit { prefs ->
+            val id = prefs[ACTIVE_PROFILE] ?: 0
+            apps?.let { (black,white,only) ->
+                prefs[getProfileKey(EXCLUDED_APPS,id)] = black.sorted().joinToString(",")
+                prefs[getProfileKey(WHITELIST_APPS,id)] = white.sorted().joinToString(",")
+                prefs[getProfileKey(IS_WHITELIST,id)] = only
+                prefs[SPLIT_TUNNEL_WHITELIST_MIGRATED] = true
+            }
+            domains?.let { (black,white,only) ->
+                val zones = prefs[getProfileKey(EXCLUDE_RU_ZONES_ENABLED,id)] == true
+                prefs[getProfileKey(DOMAIN_ROUTING_ENABLED,id)] = if (only) white.isNotBlank() else black.isNotBlank() || template || zones
+                prefs[getProfileKey(DOMAIN_IS_WHITELIST,id)] = only
+                prefs[getProfileKey(TEMPLATE_DOMAINS_ENABLED,id)] = template
+                prefs[getProfileKey(DIRECT_DOMAINS_BLACK,id)] = black
+                prefs[getProfileKey(DIRECT_DOMAINS,id)] = black
+                prefs[getProfileKey(DIRECT_DOMAINS_WHITE,id)] = white
+            }
+            ips?.let { (black,white,only) ->
+                prefs[getProfileKey(IP_ROUTING_ENABLED,id)] = (if (only) white else black).isNotBlank()
+                prefs[getProfileKey(IP_IS_WHITELIST,id)] = only
+                prefs[getProfileKey(DIRECT_IPS_BLACK,id)] = black
+                prefs[getProfileKey(DIRECT_IPS_WHITE,id)] = white
+            }
         }
     }
 

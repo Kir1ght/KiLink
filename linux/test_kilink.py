@@ -88,6 +88,8 @@ class ServiceTests(unittest.TestCase):
                 patch("kilink.pwd.getpwnam") as user,
                 patch("kilink.os.access", return_value=True),
                 patch("kilink.tunnel") as tun,
+                patch("kilink.child"),
+                patch("kilink.ip"),
                 patch("kilink.fastest", side_effect=lambda nodes, pool, account: (pool[0], None, None)),
                 patch("kilink.run_xray", side_effect=[None, SystemExit]) as start,
                 patch("kilink.time.sleep"),

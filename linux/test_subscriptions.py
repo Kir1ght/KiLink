@@ -91,7 +91,8 @@ class Subscriptions(unittest.TestCase):
         p.config = {"nodes": [], "selected": 0}
         p.edit("import", {"text": NODE + "security=tls\n" + NODE + "security=tls&type=ws"})
         p.edit("import", {"text": "hy2://fixture@edge.example.org:443"})
-        p.measure([0, 1, 2])
+        with patch("panel.status", return_value={"active": False}):
+            p.measure([0, 1, 2])
         ping.assert_called_once_with(("edge.example.org", 443))
         self.assertEqual(p.view()["scores"], [33, 33, None])
         p.edit("configureSource", {"option": "enabled", "group": 1, "value": False})
@@ -177,13 +178,11 @@ class SelectiveRules(unittest.TestCase):
     def test_default_and_selective_fallback(self):
         cfg = {"mode": "normal", "fallback": "direct", "proxy": "private.example.org"}
         policy = routing.policy(cfg)
-        self.assertFalse(json.loads(routing.vk_policy(policy))["global"])
-        proxy, fallback = routing.xray_rules(policy)
+        self.assertTrue(json.loads(routing.vk_policy(policy))["global"])
+        proxy, = routing.xray_rules(policy)
         self.assertEqual(proxy["outboundTag"], "proxy")
-        self.assertEqual(fallback["outboundTag"], "direct")
-        self.assertEqual(fallback["network"], "tcp,udp")
         self.assertTrue(routing.policy(dict(cfg, mode="simple"))["global"])
-        self.assertRaises(routing.InvalidRules, routing.policy, dict(cfg, proxy=""))
+        self.assertEqual([], routing.xray_rules(routing.policy(dict(cfg, proxy=""))))
         self.assertRaises(routing.InvalidRules, routing.policy, dict(cfg, fallback="unknown"))
 
     def test_tun_and_proxy_share_user_rules_only(self):
@@ -192,4 +191,6 @@ class SelectiveRules(unittest.TestCase):
                                  {"capture": "both", "dns": "1.1.1.1"})
         self.assertEqual([x["protocol"] for x in cfg["inbounds"]], ["tun", "socks", "mixed"])
         self.assertEqual(cfg["inbounds"][2]["listen"], "127.0.0.1")
-        self.assertEqual([r["inboundTag"] for r in cfg["routing"]["rules"]], [["desktop"], ["desktop", "local"]])
+        for rule in cfg["routing"]["rules"]:
+            self.assertEqual(rule["inboundTag"], ["secure-dns"] if rule["inboundTag"] == ["secure-dns"]
+                             else ["desktop", "local"])

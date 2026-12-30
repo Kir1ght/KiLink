@@ -93,9 +93,14 @@ domain:alfabank.sale
 domain:alfabank.st
 domain:alfadirect.ru
 domain:algoritmika.org
+domain:alicdn.com
 domain:alice.yandex.net
 domain:alice.yandex.ru
 domain:alicepro.yandex.ru
+domain:aliexpress-media.com
+domain:aliexpress.com
+domain:aliexpress.ru
+domain:aliimg.com
 domain:alt-ad.mail.ru
 domain:altai-republic.ru
 domain:altai.ru
@@ -140,7 +145,6 @@ domain:arteldoc.com
 domain:arteldoc.tv
 domain:asi.ru
 domain:asia-pay.ru
-domain:asiangooglenetwork.com
 domain:astrakhan.ru
 domain:astrgorod.ru
 domain:astrobl.ru
@@ -1007,6 +1011,7 @@ domain:mkb.ru
 domain:mkrf.ru
 domain:mlbootcamp.ru
 domain:mm.ru
+domain:mmstat.com
 domain:mnogolososya.ru
 domain:mobile-bb.com
 domain:mobile-icq.com

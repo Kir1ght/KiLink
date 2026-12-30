@@ -5,7 +5,8 @@ import org.junit.Test
 
 class VpnConfigurationTest {
     @Test
-    fun defaultMtuIs1500() {
-        assertEquals(1500, CsqttConstants.Vpn.DEFAULT_MTU)
+    fun boundedMtuForBothTransports() {
+        assertEquals(1280, CsqttConstants.Vpn.DEFAULT_MTU)
+        assertEquals(1360, CsqttConstants.Vpn.MAX_MTU)
     }
 }

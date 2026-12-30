@@ -18,8 +18,6 @@ struct Profile {
     global: bool,
     lan: bool,
     #[serde(default)]
-    proxy_dns: bool,
-    #[serde(default)]
     overlay: bool,
     proxy: Vec<String>,
     direct: Vec<String>,
@@ -133,9 +131,18 @@ impl Group {
     }
 }
 
+pub fn force_vpn(host: &str) -> bool {
+    let name = host.trim_end_matches('.').to_ascii_lowercase();
+    let data = include_str!("../app/src/main/assets/geosite/force-vpn-domains.txt");
+    data.lines().any(|entry| {
+        let suffix = entry.trim_start_matches("domain:");
+        name == suffix || name.strip_suffix(suffix).is_some_and(|p| p.ends_with('.'))
+    })
+}
+
 #[derive(Debug)]
 pub struct Rules {
-    pub proxy_dns: bool,
+    force_vpn: Group,
     pub overlay: bool,
     block: Group,
     preset_block: Group,
@@ -156,6 +163,7 @@ impl Rules {
     pub fn parse(json: &str) -> Result<Self> {
         ensure!(json.len() <= 49152, "traffic profile too large");
         let request: Profile = serde_json::from_str(json)?;
+        ensure!(request.global, "unrestricted direct fallback is disabled");
         ensure!(
             request.block.len() + request.proxy.len() + request.direct.len() <= 1024,
             "too many traffic rules"
@@ -164,6 +172,13 @@ impl Rules {
             .partition(|s| s.starts_with("geosite:"));
         let (sets, custom): (Vec<_>, Vec<_>) = request.direct.into_iter()
             .partition(|s| s.starts_with("geosite:") || s.starts_with("geoip:"));
+        let mut force_vpn = Group::default();
+        if sets.iter().any(|e| e == "geosite:category-ru" || e == "geoip:ru") {
+            for entry in include_str!("../app/src/main/assets/geosite/force-vpn-domains.txt").lines() {
+                force_vpn.add(entry, false)?;
+            }
+            ensure!(!force_vpn.suffix.is_empty(), "missing Force VPN rules");
+        }
         let mut preset_direct = Group::compile(&sets)?;
         let direct = Group::compile(&custom)?;
         if request.lan {
@@ -172,18 +187,14 @@ impl Rules {
             ));
         }
         Ok(Self {
-            proxy_dns: request.proxy_dns,
+            force_vpn,
             overlay: request.overlay,
             block: Group::compile(&block)?,
             preset_block: Group::compile(&preset_block)?,
             preset_direct,
             proxy: Group::compile(&request.proxy)?,
             direct,
-            default: if request.global {
-                Path::Proxy
-            } else {
-                Path::Direct
-            },
+            default: Path::Proxy,
         })
     }
 
@@ -203,6 +214,8 @@ impl Rules {
             Path::Proxy
         } else if self.direct.matches(ip, host.as_deref()) {
             Path::Direct
+        } else if self.force_vpn.matches(ip, host.as_deref()) {
+            Path::Proxy
         } else if self.preset_block.matches(ip, host.as_deref()) {
             Path::Block
         } else if self.preset_direct.matches(ip, host.as_deref()) {
@@ -240,7 +253,6 @@ mod tests {
     #[test]
     fn ru_allocations_obey_exceptions_and_boundaries() {
         let rules = Rules::parse(r#"{"global":true,"lan":true,"proxy_dns":true,"proxy":["domain:private.ru","ip:2.56.24.2"],"direct":["domain:private.ru","ip:2.56.24.2","geosite:category-ru","geoip:ru"],"block":[]}"#).unwrap();
-        assert!(rules.proxy_dns);
         let route = |ip: &str, host| rules.route(&ip.parse().unwrap(), host);
         assert_eq!(route("2.56.23.255", None), Path::Proxy);
         assert_eq!(route("2.56.24.0", None), Path::Direct);
@@ -285,10 +297,7 @@ mod tests {
     fn direct_default_and_unknown_rule_rejected() {
         let text =
             r#"{"global":false,"lan":false,"proxy":["domain:vk.com"],"direct":[],"block":[]}"#;
-        let r = Rules::parse(text).unwrap();
-        let ip = "192.0.2.2".parse().unwrap();
-        assert_eq!(r.route(&ip, None), Path::Direct);
-        assert_eq!(r.route(&ip, Some("api.vk.com")), Path::Proxy);
+        assert!(Rules::parse(text).is_err());
         assert!(Rules::parse(&text.replace("domain:vk.com", "geosite:unknown")).is_err());
     }
 }

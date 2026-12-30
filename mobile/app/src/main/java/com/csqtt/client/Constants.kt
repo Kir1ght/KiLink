@@ -164,7 +164,8 @@ object CsqttConstants {
     }
 
     object Vpn {
-        const val DEFAULT_MTU = 1500
+        const val DEFAULT_MTU = 1280
+        const val MAX_MTU = 1360
         const val EMPTY_WHITELIST_MESSAGE = "В режиме БС выберите хотя бы одно приложение"
     }
 

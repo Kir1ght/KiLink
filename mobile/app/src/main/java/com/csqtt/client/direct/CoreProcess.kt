@@ -25,6 +25,11 @@ internal suspend fun withLiveProbe(check: suspend (ProbeLogin) -> String): Strin
     return check(login).takeIf { ready() }
 }
 
+// Standalone probes have no application traffic. Strict sessions still enforce
+// explicit blocks; the profile removes all direct routes in that mode.
+internal fun sessionRoutes(ctx: Context, hasTun: Boolean) =
+    if (hasTun) TrafficProfile.read(ctx).also { check(!it.review) }.xrayRules(ctx, Direct.strict.value) else null
+
 internal class CoreProcess(private val ctx: Context, private val primary: Boolean = false) {
     @Volatile private var relay: UplinkRelay? = null
     val mobile get() = relay != null && alive()
@@ -62,6 +67,7 @@ internal class CoreProcess(private val ctx: Context, private val primary: Boolea
         val core = File(path,"libxray.so")
         check(bridge.canExecute() && core.canExecute())
         val builder = ProcessBuilder(bridge.path,core.path,token).redirectErrorStream(true)
+        builder.environment()["XRAY_LOCATION_ASSET"] = RoutingAssets.dir(ctx).absolutePath
         builder.environment()["GOMEMLIMIT"] = "96MiB"
         builder.environment()["GOMAXPROCS"] = "3"
         return builder.start().also { process ->
@@ -106,7 +112,7 @@ internal class CoreProcess(private val ctx: Context, private val primary: Boolea
     }
 
     suspend fun start(net: Network, node: Node, tun: ParcelFileDescriptor?, cached: Sample?,
-                      mtu: Int = 1380): Boolean {
+                      mtu: Int = 1280): Boolean {
         stop()
         try {
             val ip = cached?.ip ?: resolve(net,node.host).firstOrNull()?.hostAddress ?: return false
@@ -117,9 +123,8 @@ internal class CoreProcess(private val ctx: Context, private val primary: Boolea
                 UUID.randomUUID().toString())
             val link = if (primary && tun != null && !node.udpOnly && downIp == null &&
                 (Options.on("dual") || Options.on("handover"))) dialer(net,node) else null
-            val routes = if (tun == null || Direct.strict.value) null
-                else TrafficProfile.read(ctx).xrayRules(ctx,Direct.strict.value)
-            val config = xrayConfig(node,ip,local,tun != null,downIp,mtu,link,routes)
+            val routes = sessionRoutes(ctx, hasTun = tun != null)
+            val config = xrayConfig(node,ip,local,tun != null,downIp,mtu,link,routes,LinkOptions.dns(emptyList()))
             val token = if (tun == null) "--probe" else "focsq-" + UUID.randomUUID()
             val process = withContext(launcher) { spawn(token,local) }
             if (tun != null) attach(process,token,tun)

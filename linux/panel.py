@@ -1,7 +1,7 @@
 """Loopback-only KiLink panel. Never serve a profile, credentials or arbitrary files."""
-import ipaddress
 import json
 import os
+import pwd
 import secrets
 import select
 import socket
@@ -27,7 +27,7 @@ import desktop
 import meter
 import routing
 import speed
-from netdelay import endpoint, latency
+from netdelay import endpoint, latency, remote
 from participant import Login, participant
 from profiles import (
     MODES,
@@ -168,15 +168,10 @@ class Panel:
         except routing.InvalidRules as error:
             raise Notice(str(error)) from None
         net = data.get("network", self.config.get("network", {}))
-        if net.get("dns"):
-            try:
-                addr = ipaddress.ip_address(net["dns"])
-                if not addr.is_global or addr.is_multicast or "%" in net["dns"]:
-                    raise ValueError
-            except ValueError:
-                raise Notice("Укажите публичный IP DNS-сервера или оставьте поле пустым.") from None
-        if not (1024 <= net.get("port", 10809) <= 65535 and 1280 <= net.get("mtu", 1280) <= 1500):
-            raise Notice("Проверьте порт (1024–65535) и MTU (1280–1500).")
+        if net.get("dns") and net["dns"] not in ("1.1.1.1", "8.8.8.8", "9.9.9.9"):
+            raise Notice("Выберите провайдера DoH из списка.")
+        if not (1024 <= net.get("port", 10809) <= 65535 and 1280 <= net.get("mtu", 1280) <= 1360):
+            raise Notice("Проверьте порт (1024–65535) и MTU (1280–1360).")
         cfg = dict(self.config, mode=mode, boot_mode=boot if enabled else None, routing=settings, network=net)
         if len(json.dumps(cfg)) > 1024 * 1024:
             raise Notice("Профиль больше 1 МиБ. Удалите часть узлов.")
@@ -290,8 +285,17 @@ class Panel:
             node = self.config["nodes"][i]
             if node["protocol"] != "hysteria" and enabled(self.config, i):
                 targets.add(endpoint(node))
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            self.scores.update(zip(targets, pool.map(latency, targets)))
+        if not targets:
+            return {}
+        if status()["active"]:
+            try:
+                times = remote(list(targets), pwd.getpwnam("kilink").pw_uid)
+            except (OSError, ValueError, KeyError) as error:
+                raise Notice("Измеритель KiLink недоступен. Повторите замер после запуска службы.") from error
+            self.scores.update(zip(targets, times))
+        else:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                self.scores.update(zip(targets, pool.map(latency, targets)))
         return {}
 
     def edit(self, action, data):
@@ -314,9 +318,6 @@ class Panel:
             self.config.pop("vk_account", None)
             self.login = None
         elif action == "measure":
-            current = status()
-            if current["active"] and current["phase"] != "proxy":
-                raise Notice("Для прямого замера остановите туннель KiLink.")
             return self.measure(data["indices"])
         elif action == "speed":
             index = data["index"]
@@ -413,7 +414,15 @@ class Panel:
         if action in ("start", "save"):
             current = status()
             if current["active"]:
-                raise Notice("Перед сохранением остановите VPN.")
+                if action == "start":
+                    raise Notice("VPN уже работает. Используйте «Применить».")
+                net = data.get("network", self.config.get("network", {}))
+                new_proxy = data["mode"] != "vk" and net.get("capture") == "proxy"
+                old_proxy = current["phase"] == "proxy" or (
+                    current["phase"] not in ("online", "vk") and self.config.get("mode") != "vk"
+                    and self.config.get("network", {}).get("capture") == "proxy")
+                if new_proxy != old_proxy:
+                    raise Notice("Смена охвата TUN ↔ только прокси доступна до подключения.")
             enabled = data["enabled"]
             if type(enabled) is not bool:
                 raise ValueError
@@ -423,6 +432,8 @@ class Panel:
             if action == "start":
                 privileged(["/usr/bin/kilink", "--start"])
                 return {"message": "Запуск VPN…"}
+            if current["active"]:
+                return {"message": "Настройки сохранены. Служба обновляет подключение."}
             return {"message": "Профиль и настройки запуска сохранены."}
         return self.edit(action, data)
 

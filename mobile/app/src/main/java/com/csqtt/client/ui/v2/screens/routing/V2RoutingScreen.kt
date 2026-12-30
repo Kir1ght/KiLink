@@ -59,6 +59,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private data class DomainDraft(val black:String,val white:String,val whitelist:Boolean,val template:Boolean)
+
 private object V2AppCache {
     @Volatile
     var cachedList: List<AppItem>? = null
@@ -91,6 +93,17 @@ fun V2RoutingScreen(
     val isServerRouting = serverRoutingActiveLive
     var profile by remember { mutableStateOf(TrafficProfile.read(context)) }
     var draft by remember(profile, isServerRouting) { mutableStateOf(profile) }
+    var appEdit by remember(profile, isServerRouting) { mutableStateOf<Triple<Set<String>,Set<String>,Boolean>?>(null) }
+    var domainEdit by remember(profile, isServerRouting) { mutableStateOf<DomainDraft?>(null) }
+    var ipEdit by remember(profile, isServerRouting) { mutableStateOf<Triple<String,String,Boolean>?>(null) }
+    val ru = draft.enabled && draft.ru
+    val strict by com.csqtt.client.direct.Direct.strict.collectAsStateWithLifecycle()
+    val selectedMode by com.csqtt.client.direct.Direct.mode.collectAsStateWithLifecycle()
+    val xrayStatus by com.csqtt.client.direct.Direct.status.collectAsStateWithLifecycle()
+    val vkRunning by com.csqtt.client.TunnelManager.running.collectAsStateWithLifecycle()
+    // The home tab can change while a different transport is still connected.
+    val locked = strict && (xrayStatus.active || (!vkRunning && selectedMode != com.csqtt.client.direct.Mode.VK))
+    val changed = appEdit != null || domainEdit != null || ipEdit != null
 
     val savedExcluded by settingsStore.excludedApps.collectAsStateWithLifecycle(
         initialValue = SettingsStore.cachedExcludedApps ?: "",
@@ -316,20 +329,20 @@ fun V2RoutingScreen(
                 }
             } else {
                 TrafficEditor(profile,draft) { draft = it }
-                val count = if (isWhitelist) persistedWhitelist.size else persistedBlacklist.size
+                if (changed) Text("Есть несохранённые изменения",color = colors.accent)
+                if (ru) Text("Исключённые приложения выходят в сеть с реальным IP (мимо VPN). Для них не действуют DNS, Force VPN и блокировки KiLink.",
+                    style = MaterialTheme.typography.bodySmall)
                 V2RoutingCard(
                     icon = Icons.Rounded.Apps,
                     title = "Приложения",
-                    countLabel = if (profile.ruActive) "Сохранено: $count · не применяется"
-                    else if (draft.enabled && draft.ru) "После применения RU список отключится"
-                    else appsCountLabel(
-                        isWhitelist = isWhitelist,
-                        blacklistSize = persistedBlacklist.size,
-                        whitelistSize = persistedWhitelist.size,
-                    ),
-                    onClick = { showAppsDialog = true },
+                    countLabel = if (locked) "Отключено в строгом режиме"
+                    else if (ru) "Исключить из VPN · ${draft.ruApps.size} выбрано"
+                    else appsCountLabel(appEdit?.third ?: isWhitelist,
+                        appEdit?.first?.size ?: persistedBlacklist.size,
+                        appEdit?.second?.size ?: persistedWhitelist.size),
+                    onClick = { if (!locked) showAppsDialog = true },
                 )
-                if (draft.enabled) AddressEditor(draft) { draft = it }
+                if (draft.enabled) AddressEditor(draft, locked) { draft = it }
                 if (draft.mode == RuleMode.CLASSIC) {
                     V2RoutingCard(
                         icon = Icons.Rounded.Lan,
@@ -355,12 +368,20 @@ fun V2RoutingScreen(
                         countLabel = "Обычные правила VK",
                         onClick = { showRulesTransferDialog = true },
                     )
-                    AddressEditor(draft) { draft = it }
+                    AddressEditor(draft, locked) { draft = it }
                 }
             }
         }
-        if (!isServerRouting && (profile.review || draft != profile)) {
-            TrafficActions(draft, { draft = profile }) { profile = it; draft = it }
+        if (!isServerRouting && (changed || profile.review || draft != profile)) {
+            TrafficActions(draft, {
+                draft = profile; appEdit = null; domainEdit = null; ipEdit = null
+            }, persist = {
+                settingsStore.saveRoutingDraft(appEdit,domainEdit?.let { Triple(it.black,it.white,it.whitelist) },
+                    domainEdit?.template ?: false, ipEdit)
+            }) {
+                profile = it; draft = it
+                appEdit = null; domainEdit = null; ipEdit = null
+            }
         }
     }
 
@@ -368,28 +389,15 @@ fun V2RoutingScreen(
         V2AppsRoutingDialog(
             appsList = appsList,
             simple = draft.mode == RuleMode.SIMPLE,
-            inactive = profile.ruActive,
+            ru = ru,
             isAppsLoading = isAppsLoading || !isMigrationReady,
-            isWhitelist = isWhitelist,
-            blacklist = persistedBlacklist,
-            whitelist = persistedWhitelist,
+            isWhitelist = !ru && (appEdit?.third ?: isWhitelist),
+            blacklist = if (ru) draft.ruApps else appEdit?.first ?: persistedBlacklist,
+            whitelist = if (ru) emptySet() else appEdit?.second ?: persistedWhitelist,
             onSave = { black, white, modeWhite ->
                 showAppsDialog = false
-                val modeChanged = modeWhite != isWhitelist
-                val blackChanged = black != persistedBlacklist
-                val whiteChanged = white != persistedWhitelist
-                if (modeChanged || blackChanged || whiteChanged) {
-                    RoutingPersistence.scope.launch {
-                        settingsStore.saveAppRoutingLists(
-                            blacklist = black.sorted().joinToString(","),
-                            whitelist = white.sorted().joinToString(","),
-                            isWhitelist = modeWhite,
-                        )
-                        if (!TrafficProfile.read(context).ruActive && !TunnelManager.serverRoutingActive.value) {
-                            TunnelManager.reloadVpn()
-                        }
-                    }
-                }
+                if (ru) draft = draft.copy(ruApps = black)
+                else appEdit = Triple(black,white,modeWhite)
             },
             onDismiss = { showAppsDialog = false },
         )
@@ -397,30 +405,14 @@ fun V2RoutingScreen(
 
     if (showDomainsDialog) {
         V2DomainsRoutingDialog(
-            isWhitelist = domainIsWhitelist,
-            blackStr = directDomainsBlackStr,
-            whiteStr = directDomainsWhiteStr,
-            templateDomainsEnabled = templateDomainsEnabled,
+            isWhitelist = domainEdit?.whitelist ?: domainIsWhitelist,
+            blackStr = domainEdit?.black ?: directDomainsBlackStr,
+            whiteStr = domainEdit?.white ?: directDomainsWhiteStr,
+            templateDomainsEnabled = domainEdit?.template ?: templateDomainsEnabled,
             templateDomains = templateDomains,
-            onSave = { blackFormatted, whiteFormatted, modeWhite, templateEnabled ->
+            onSave = { black, white, whiteMode, template ->
+                domainEdit = DomainDraft(black,white,whiteMode,template)
                 showDomainsDialog = false
-                RoutingPersistence.scope.launch {
-                    val excludeRu = settingsStore.excludeRuZonesEnabled.first()
-                    val hasRules = if (modeWhite) {
-                        whiteFormatted.isNotBlank()
-                    } else {
-                        blackFormatted.isNotBlank() || templateEnabled || excludeRu
-                    }
-                    settingsStore.saveDomainRouting(
-                        enabled = hasRules,
-                        isWhitelist = modeWhite,
-                        templateEnabled = templateEnabled,
-                        excludeRuZones = excludeRu,
-                        black = blackFormatted,
-                        white = whiteFormatted,
-                    )
-                    TunnelManager.pushLocalRouting(context)
-                }
             },
             onDismiss = { showDomainsDialog = false },
         )
@@ -428,21 +420,12 @@ fun V2RoutingScreen(
 
     if (showIpsDialog) {
         V2IpsRoutingDialog(
-            isWhitelist = ipIsWhitelist,
-            blackStr = directIpsBlackStr,
-            whiteStr = directIpsWhiteStr,
-            onSave = { blackFormatted, whiteFormatted, modeWhite ->
+            isWhitelist = ipEdit?.third ?: ipIsWhitelist,
+            blackStr = ipEdit?.first ?: directIpsBlackStr,
+            whiteStr = ipEdit?.second ?: directIpsWhiteStr,
+            onSave = { black, white, whiteMode ->
+                ipEdit = Triple(black,white,whiteMode)
                 showIpsDialog = false
-                RoutingPersistence.scope.launch {
-                    val activeList = if (modeWhite) whiteFormatted else blackFormatted
-                    settingsStore.saveIpRouting(
-                        enabled = activeList.isNotBlank(),
-                        isWhitelist = modeWhite,
-                        black = blackFormatted,
-                        white = whiteFormatted,
-                    )
-                    TunnelManager.pushLocalRouting(context)
-                }
             },
             onDismiss = { showIpsDialog = false },
         )

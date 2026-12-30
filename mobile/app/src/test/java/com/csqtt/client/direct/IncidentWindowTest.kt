@@ -51,8 +51,8 @@ class IncidentWindowTest {
     @Test fun reportExplainsManualStopWithoutSystemSettings() {
         val snapshot = SecuritySnapshot(off, vkTraffic = false, rootAllowed = true, strict = false, gap = true)
         assertTrue(snapshot.report().contains("Отключить VPN"))
-        assertTrue(snapshot.report().contains("разрывом разрешён: да"))
-        assertTrue(snapshot.copy(strict = true).report().contains("разрывом разрешён: нет"))
+        assertTrue(snapshot.report().contains("Xray разрешён: да"))
+        assertTrue(snapshot.copy(strict = true).report().contains("Xray разрешён: нет"))
         assertFalse(snapshot.report().contains("Постоянная VPN"))
     }
 }

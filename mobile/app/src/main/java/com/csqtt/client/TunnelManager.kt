@@ -108,6 +108,7 @@ object TunnelManager {
     @Volatile
     private var workerRecoveryJob: Job? = null
     private val transportRestartPending = AtomicBoolean(false)
+    private val rulesQueued = AtomicBoolean(false)
     private val panelRestartPending = AtomicBoolean(false)
     private val callRecoveryPending = AtomicBoolean(false)
     private val workerRecoveryPolicy = WorkerRecoveryPolicy()
@@ -137,6 +138,7 @@ object TunnelManager {
         var fatalRouteFailure = false
         @Volatile var terminalFailure = false
         var delivered = 0L
+        val statsGate = com.csqtt.client.direct.HeartbeatGate()
         var silence = SilenceDetector()
         var recovering = false
         val readyWorkers = mutableSetOf<Int>()
@@ -165,6 +167,7 @@ object TunnelManager {
     // entries by key alone and keep the newest text, otherwise the list floods with a
     // near-identical line every second.
     private const val STATS_LOG_KEY = "stats"
+    private fun rolling(key: String) = key == STATS_LOG_KEY || key == "session_xray_stats"
     private val pendingLogLock = Any()
     private val pendingLogs = ArrayDeque<PendingLog>()
     // Incremented on clear so a batch already taken for flushing cannot reappear afterwards.
@@ -396,7 +399,7 @@ object TunnelManager {
         updateLog("${kind.code}_terminal", "✗ VPN TUN: $diagnostic", 99, true)
         scope.launch {
             startStopMutex.withLock {
-                stopLocked(processIdentity)
+                stopLocked(processIdentity, holdVpn = true)
             }
         }
     }
@@ -479,7 +482,8 @@ object TunnelManager {
                 val totalMB = (event.bytesUp + event.bytesDown) / (1024.0 * 1024.0)
                 val msg = "Активных: ${event.active} | Трафик: %.2f МБ".format(totalMB)
                 stats.value = msg
-                updateProcessLog(identity, STATS_LOG_KEY, "[СЕТЬ] $msg", 25, false, LogLevel.NET)
+                if (identity.statsGate.allow(now))
+                    updateProcessLog(identity, STATS_LOG_KEY, "[СЕТЬ] $msg", 25, false, LogLevel.NET)
             }
             is TunnelEventParser.Event.ActiveZero -> {
                 trafficConfirmed.value = false
@@ -686,7 +690,7 @@ object TunnelManager {
                     }
                 }
             if (remaining == 0 && isCurrent(identity)) {
-                stop()
+                stop(holdVpn = true)
             }
         }
     }
@@ -746,7 +750,7 @@ object TunnelManager {
                 putExtra("dns", dns)
                 putExtra("force_rebuild", forceRebuild)
                 putExtra("reason", reason)
-                putExtra("mtu", CsqttConstants.Vpn.DEFAULT_MTU)
+                putExtra("mtu", CsqttConstants.Vpn.MAX_MTU)
             }
             try {
                 startTunVpnService(ctx, vpnIntent)
@@ -827,7 +831,10 @@ object TunnelManager {
             }
             return
         }
-        if (stopping.value || !transportRestartPending.compareAndSet(false, true)) return
+        if (stopping.value) return
+        if (logKey == "routing_reload") rulesQueued.set(true)
+        if (!transportRestartPending.compareAndSet(false, true)) return
+        if (logKey == "routing_reload") rulesQueued.set(false)
         val command = lifecycleCommand.get()
         val appContext = context.applicationContext
         activeScope.launch {
@@ -876,6 +883,10 @@ object TunnelManager {
                 }
             } finally {
                 transportRestartPending.set(false)
+                if (rulesQueued.getAndSet(false) && running.value && !stopping.value &&
+                    lifecycleCommand.get() == command && !serverRoutingActive.value) {
+                    reloadRules(appContext)
+                }
             }
         }
     }
@@ -984,16 +995,15 @@ object TunnelManager {
         val pendingKey = "${identity?.generation ?: 0L}:$key:$priority:$isError:${level?.name.orEmpty()}"
         val now = System.currentTimeMillis()
         synchronized(pendingLogLock) {
-            // Merge with a matching entry anywhere in the buffer, not just the most recent
-            // one: interleaved repeats (e.g. two workers handshaking at once) are common.
+            // Statistics are snapshots. A session transition after a different event is new.
             val matchIndex = pendingLogs.indexOfLast { candidate ->
                 candidate.dedupeKey == pendingKey &&
-                    (candidate.message == cleanMessage || key == STATS_LOG_KEY)
+                    (candidate.message == cleanMessage || rolling(key))
             }
-            if (matchIndex >= 0) {
+            if (matchIndex >= 0 && (rolling(key) || !key.startsWith("session_") || matchIndex == pendingLogs.lastIndex)) {
                 val matched = pendingLogs.removeAt(matchIndex)
                 matched.message = cleanMessage
-                matched.count += 1
+                if (!rolling(key)) matched.count += 1
                 matched.timestampMs = now
                 pendingLogs.addLast(matched)
             } else {
@@ -1049,13 +1059,13 @@ object TunnelManager {
                 entry.priority == pending.priority &&
                 entry.isError == pending.isError &&
                 entry.level == pending.level &&
-                (entry.message == pending.message || pending.key == STATS_LOG_KEY)
+                (entry.message == pending.message || rolling(pending.key))
         }
-        if (matchIndex >= 0) {
+        if (matchIndex >= 0 && (rolling(pending.key) || !pending.key.startsWith("session_") || matchIndex == logs.lastIndex)) {
             val matched = logs.removeAt(matchIndex)
             logs.add(
                 matched.copy(
-                    count = matched.count + pending.count,
+                    count = if (rolling(pending.key)) 1 else matched.count + pending.count,
                     message = pending.message,
                     timestampMs = pending.timestampMs,
                 )
@@ -1231,6 +1241,7 @@ object TunnelManager {
         cmd.add("-captcha-mode")
         cmd.add(params.captchaMode)
         val traffic = com.csqtt.client.direct.TrafficProfile.read(context)
+        check(!traffic.review)
         val profile = traffic.takeIf { it.enabled }
         val isDomainRoutingActive = profile == null && (params.domainRoutingEnabled ||
             (!params.domainIsWhitelist && (params.excludeRuZones || params.templateDomains)) || params.directDomains.isNotBlank())
@@ -1670,7 +1681,7 @@ object TunnelManager {
                 startStopMutex.withLock {
                     if (processIdentity === identity && process === targetProcess) {
                         if (identity.terminalFailure) {
-                            stopLocked(identity)
+                            stopLocked(identity, holdVpn = true)
                             return@withLock
                         }
                         val lifecycleWantsRestart = lifecycleState.processEnded(identity.ticket)
@@ -1787,7 +1798,7 @@ object TunnelManager {
         activeScope.launch {
             startStopMutex.withLock {
                 if (!isCurrent(identity)) return@withLock
-                stopLocked(identity)
+                stopLocked(identity, holdVpn = true)
             }
         }
     }
@@ -1801,7 +1812,7 @@ object TunnelManager {
         return copy(
             generationId = nextGen,
             sessionSalt = newTunnelSessionId(),
-        )
+        ).withRouting(store.routingSnapshot.first())
     }
 
     private fun terminateProcessLocked(
@@ -1874,13 +1885,13 @@ object TunnelManager {
         }
     }
 
-    fun stop(finishVkCalls: Boolean = false, notifyController: Boolean = true) {
+    fun stop(finishVkCalls: Boolean = false, notifyController: Boolean = true, holdVpn: Boolean = false) {
         val command = lifecycleCommand.incrementAndGet()
         stopping.value = true
         scope.launch {
             startStopMutex.withLock {
                 if (lifecycleCommand.get() != command) return@withLock
-                stopLocked(processIdentity, finishVkCalls, notifyController = notifyController)
+                stopLocked(processIdentity, finishVkCalls, notifyController = notifyController, holdVpn = holdVpn)
             }
         }
     }
@@ -1911,6 +1922,7 @@ object TunnelManager {
         finishVkCalls: Boolean = false,
         preserveWifiAutoPause: Boolean = false,
         notifyController: Boolean = true,
+        holdVpn: Boolean = false,
     ) {
         stopping.value = true
         lifecycleState.requestStop()
@@ -1934,7 +1946,7 @@ object TunnelManager {
                 preserveWifiAutoPause = preserveWifiAutoPause,
                 notifyController = notifyController,
                 stopVpn = {
-                    val stopIntent = Intent(ctx, TunVpnService::class.java).apply { action = "STOP" }
+                    val stopIntent = Intent(ctx, TunVpnService::class.java).apply { action = if (holdVpn) "HOLD" else "STOP" }
                     try { ctx.startService(stopIntent) } catch (_: Exception) {}
                 },
                 stopController = {
@@ -1952,6 +1964,12 @@ object TunnelManager {
         activeSettingsStore = null
         lastAppliedDns = null
         ManlCaptchaWebViewManager.cancelCaptcha()
+    }
+
+    fun reloadRules(context: Context) {
+        TunVpnService.instance?.reloadRules()
+        if (!com.csqtt.client.direct.Direct.vkActive || serverRoutingActive.value) return
+        requestTransportRestart(context, "routing_reload", "[VK] Обновление правил без закрытия VPN", null)
     }
 
     fun reloadVpn() {
@@ -2113,27 +2131,9 @@ object TunnelManager {
                 val owner = processIdentity
                 activeScope.launch {
                     val settingsStore = SettingsStore(ctx)
-                    val domainWhite = settingsStore.domainIsWhitelist.first()
-                    val excludeRu = settingsStore.excludeRuZonesEnabled.first()
-                    val templateEnabled = settingsStore.templateDomainsEnabled.first()
-                    val domains = if (domainWhite) settingsStore.directDomainsWhite.first() else settingsStore.directDomainsBlack.first()
-                    val ipWhite = settingsStore.ipIsWhitelist.first()
-                    val ips = if (ipWhite) settingsStore.directIpsWhite.first() else settingsStore.directIpsBlack.first()
-                    val hasDomains = if (domainWhite) domains.isNotBlank() else (domains.isNotBlank() || templateEnabled || excludeRu)
-                    val effectiveDomainEnabled = hasDomains   // the list is the switch, same as IP
-                    val hasIps = ips.isNotBlank()
-                    val effectiveIpEnabled = hasIps   // the list is the switch (TunVpnService)
+                    val rules = settingsStore.routingSnapshot.first()
                     if (processIdentity !== owner || serverRoutingActive.value) return@launch
-                    updateDomainRouting(
-                        enabled = effectiveDomainEnabled,
-                        excludeRuZones = if (domainWhite) false else excludeRu,
-                        templateDomains = if (domainWhite) false else templateEnabled,
-                        directDomains = domains,
-                        isWhitelist = domainWhite,
-                        ipRoutingEnabled = effectiveIpEnabled,
-                        ipIsWhitelist = ipWhite,
-                        directIps = ips,
-                    )
+                    applyLocalRouting(rules)
                     if (vpnReady.value) {
                         val reloadIntent = Intent(ctx, TunVpnService::class.java).apply {
                             action = "RELOAD_ROUTING"
@@ -2170,30 +2170,17 @@ object TunnelManager {
         writeProcessCommand(identity, command, "domain_routing_err")
     }
 
+    internal fun applyLocalRouting(rules: DomainRoutingUpdate) {
+        updateDomainRouting(rules.enabled, rules.excludeRuZones, rules.templateDomains,
+            rules.directDomains, rules.isWhitelist, rules.ipRoutingEnabled, rules.ipIsWhitelist, rules.directIps)
+    }
+
     fun pushLocalRouting(ctx: Context) {
         if (serverRoutingActive.value) return
+        val owner = processIdentity ?: return
         activeScope.launch {
-            val settingsStore = SettingsStore(ctx)
-            val domainWhite = settingsStore.domainIsWhitelist.first()
-            val excludeRu = settingsStore.excludeRuZonesEnabled.first()
-            val templateEnabled = settingsStore.templateDomainsEnabled.first()
-            val domains = if (domainWhite) settingsStore.directDomainsWhite.first() else settingsStore.directDomainsBlack.first()
-            val ipWhite = settingsStore.ipIsWhitelist.first()
-            val ips = if (ipWhite) settingsStore.directIpsWhite.first() else settingsStore.directIpsBlack.first()
-            val hasDomains = if (domainWhite) domains.isNotBlank() else (domains.isNotBlank() || templateEnabled || excludeRu)
-            val effectiveDomainEnabled = hasDomains   // the list is the switch, same as IP
-            val hasIps = ips.isNotBlank()
-            val effectiveIpEnabled = hasIps   // the list is the switch (TunVpnService)
-            updateDomainRouting(
-                enabled = effectiveDomainEnabled,
-                excludeRuZones = if (domainWhite) false else excludeRu,
-                templateDomains = if (domainWhite) false else templateEnabled,
-                directDomains = domains,
-                isWhitelist = domainWhite,
-                ipRoutingEnabled = effectiveIpEnabled,
-                ipIsWhitelist = ipWhite,
-                directIps = ips,
-            )
+            val rules = SettingsStore(ctx).routingSnapshot.first()
+            if (owner === processIdentity && !serverRoutingActive.value) applyLocalRouting(rules)
         }
     }
 

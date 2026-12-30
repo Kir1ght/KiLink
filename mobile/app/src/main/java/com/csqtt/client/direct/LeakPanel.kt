@@ -5,8 +5,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.csqtt.client.SettingsStore
 import com.csqtt.client.TunnelManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable internal fun LeakPanel() {
     val context = LocalContext.current
@@ -30,7 +32,11 @@ import kotlinx.coroutines.launch
                 val rules = when {
                     vk && TunnelManager.serverRoutingActive.value -> "VK: действуют правила сервера."
                     !vk && strict -> "Строгая защита: прямые маршруты и исключения приложений отключены."
-                    traffic.ruActive -> "RU напрямую: для прямых соединений виден обычный IP. Список приложений не применяется."
+                    traffic.ruActive -> {
+                        val names = withContext(Dispatchers.IO) { AppSelection.ruExclusions(context,traffic) }
+                        "RU напрямую: исключено приложений: ${names.size}. Они используют реальный IP и системный DNS." +
+                            if (names.isEmpty()) "" else "\n${names.joinToString()}"
+                    }
                     else -> {
                         val coverage = if (!vk && !traffic.enabled) "Охват: все приложения, кроме KiLink"
                             else if (white) "Только выбранные: $apps" else "Исключения в настройках: $apps"

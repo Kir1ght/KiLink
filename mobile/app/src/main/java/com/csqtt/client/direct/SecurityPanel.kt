@@ -29,7 +29,7 @@ internal data class SecuritySnapshot(
             appendLine("Проверьте подключение к сети и попробуйте другой сервер.")
         appendLine("Функции root: ${flag(rootAllowed)}")
         appendLine("Direct/Auto · строгая защита: ${flag(strict)}")
-        appendLine("Переход между VK и Xray с разрывом разрешён: ${flag(gap && !strict)}")
+        appendLine("Защищённый переход VK ↔ Xray разрешён: ${flag(gap && !strict)}")
         if (!strict && gap) appendLine("Разрешение можно отозвать в разделе Wi-Fi.")
         append("При обрыве Xray служба удерживает VPN для подключённых приложений. «Отключить VPN» возвращает обычную сеть.")
     }

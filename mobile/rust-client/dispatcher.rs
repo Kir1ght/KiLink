@@ -1012,6 +1012,13 @@ impl Dispatcher {
                 if total_len < ihl || total_len > slice.len() {
                     return false;
                 }
+                // Block application QUIC before either the direct or VK path.
+                // This does not touch the transport's own UDP sockets.
+                if slice[9] == 17 && slice[6] & 0x1f == 0 && slice[7] == 0
+                    && total_len >= ihl + 8 && slice[ihl + 2..ihl + 4] == 443u16.to_be_bytes()
+                {
+                    return false;
+                }
                 let dst_ip = [slice[16], slice[17], slice[18], slice[19]];
                 if dst_ip[0] == 0 || dst_ip[0] == 127 || dst_ip[0] >= 224 {
                     return false;
@@ -1021,6 +1028,9 @@ impl Dispatcher {
                 }
                 true
             }
+            // KiLink installs a sink route for IPv6. VK only carries IPv4:
+            // reject the packet before DNS inspection and the direct relay.
+            6 if cfg!(any(target_os = "android", target_os = "linux")) => false,
             6 => {
                 if slice.len() < 40 {
                     return false;
@@ -1891,6 +1901,28 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    fn quic_guard_keeps_tcp_and_dns() {
+        assert!(!Dispatcher::is_forwardable_packet(&ipv4_packet(17, 49152, 443, 60)));
+        assert!(Dispatcher::is_forwardable_packet(&ipv4_packet(6, 49152, 443, 60)));
+        assert!(Dispatcher::is_forwardable_packet(&ipv4_packet(17, 49152, 53, 60)));
+    }
+
+    #[test]
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    fn vk_sink_drops_ipv6_before_routing() {
+        let mut packet = vec![0u8; 60];
+        packet[0] = 0x60;
+        packet[4..6].copy_from_slice(&20u16.to_be_bytes());
+        packet[24..28].copy_from_slice(&[0x20, 1, 0xd, 0xb8]);
+        for protocol in [6, 17] {
+            packet[6] = protocol;
+            assert!(!Dispatcher::is_forwardable_packet(&packet));
+        }
+        assert!(Dispatcher::is_forwardable_packet(&ipv4_packet(6, 49152, 80, 60)));
     }
 
     #[test]
